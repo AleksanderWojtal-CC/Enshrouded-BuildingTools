@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.34.0"
+#define MOD_VERSION "0.35.0-dev1"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -213,6 +213,7 @@ struct Config {
     int keyBpSub = 0;                            // Blueprint mode: save <-> place
     int bpObjects = 1;                           // build the blueprint's objects (else blocks only)
     int objMode = 0, objCount = 10, objSpacing = 0, objRot = 0, objElev = 0, objRef = 0, objTurn = 1, objSeed = 1, objOverlap = 0;
+    int dumpItems = 1, placeAsPickup = 0;   // [Debug] item list file; test: objects placed as the game's item pickups
     // exact rotation (degrees) and nudge (cm) of the object in hand (props.h), their key steps and keys
     int propTurn = 0, propTilt = 0, propRoll = 0, propNudge[3] = { 0, 0, 0 }, propWorld = 0, propTurnStep = 15, propNudgeStep = 5;
     // all on the numpad (0.34.0-dev5): the game moves the player with the arrows, Shift and Ctrl
@@ -368,7 +369,11 @@ static void write_full_ini(const Config& c) {
      .t("; Text language: auto = as the game, or en, de, fr, it, ja, ko, pl, pt-BR, ru, es, th, tr,\r\n")
      .t(";     uk, zh-CN, zh-TW (files in the BuildingTools-Languages folder)\r\nLanguage=").t(c.language).t("\r\n")
      .t("\r\n[Debug]\r\nLog=").i(c.log).t("\r\n")
-     .t("; 1 = every 10 s the log gets the frame rate and the time each part of the mod takes\r\nProfile=").i(c.profile).t("\r\n");
+     .t("; 1 = every 10 s the log gets the frame rate and the time each part of the mod takes\r\nProfile=").i(c.profile).t("\r\n")
+     .t("; 1 = write every item of the game (ids, flags, models) to BuildingTools-items.txt once a session\r\nDumpItems=").i(c.dumpItems).t("\r\n")
+     .t("; Test (0.35 dev): 1 = an object you place becomes the game's item pickup of that object (press E on it\r\n")
+     .t(";     to take it back). Needs one pickup seen first (walk past items lying in a ruin). Your own world only.\r\n")
+     .t("PlaceAsPickup=").i(c.placeAsPickup).t("\r\n");
     wchar_t p[MAX_PATH];
     lstrcpyW(p, g_dir); lstrcatW(p, L"BuildingTools.ini");
     HANDLE h = CreateFileW(p, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -385,6 +390,8 @@ static void load_config() {
     g_cfg.log          = ini_int(L"Debug", L"Log", 1);
     g_cfg.profile      = ini_int(L"Debug", L"Profile", 0) != 0;
     g_prof             = g_cfg.profile && g_cfg.log;
+    g_cfg.dumpItems    = ini_int(L"Debug", L"DumpItems", 1) != 0;
+    g_cfg.placeAsPickup = ini_int(L"Debug", L"PlaceAsPickup", 0) != 0;
     {   int cn = ini_int(L"Area", L"Corners", 2);
         g_cfg.corners = cn == 3 ? 3 : 2; g_cfg.exact = cn == 1; }
     {   auto clampv = [](int v, int lo, int hi, int def) { return v < lo || v > hi ? def : v; };
@@ -528,7 +535,8 @@ static void load_config() {
         ini_int(L"Area", L"DrawBoxBlocks", -1) == -1 || ini_int(L"Area", L"ExactWidth", -9999) == -9999 ||
         ini_int(L"Tools", L"AreaShapes", -1) == -1 || ini_int(L"Objects", L"Count", -1) == -1 ||
         ini_int(L"Debug", L"Profile", -1) == -1 || ini_int(L"Blueprints", L"Objects", -1) == -1 ||
-        ini_int(L"Objects", L"TurnStep", -1) == -1 || ini_int(L"Keys", L"ObjectKeysLayout", -1) == -1)
+        ini_int(L"Objects", L"TurnStep", -1) == -1 || ini_int(L"Keys", L"ObjectKeysLayout", -1) == -1 ||
+        ini_int(L"Debug", L"PlaceAsPickup", -1) == -1)
         write_full_ini(g_cfg);
 }
 
@@ -888,6 +896,10 @@ static const char* SIG_CURSOR_XF = "48 8B C4 55 53 56 57 41 56 48 8D 6C 24 90 48
 static const char* SIG_CURSOR_FLAGS = "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 56 41 57 48 8D 6C 24 C0 48 81 EC 40 01 00 00 0F B6 85 88 00 00 00 4D 8B F1";
 // client_cursor's two calls of the placement check 2994d0 (place cursor rsi+0x10, aim rsi+0x48; props.h)
 static const char* SIG_PROP_CHECK_CALL = "48 8D 56 10 48 8D 8E 80 00 00 00 48 89 5C 24 20 4C 8D 8E A0 00 00 00 E8 ?? ?? ?? ?? 48 8D 45 20 45 33 C0";
+// Item pickups (0.35.0, placeitems.h): the game's own spawn 95f7f0 at its call in
+// random_pickup_loot_spawner (items lying in the world) and in PlaceProp's spawn 48d410.
+static const char* SIG_PI_PICKUP_SPAWN = "48 89 4C 24 28 44 8B CB 44 8B 00 48 8D 4D 00 48 89 4C 24 20 48 8B CE E8";  // call at +0x17
+static const char* SIG_PI_PROP_SPAWN   = "88 44 24 38 48 8D 45 F0 C6 44 24 30 00 48 89 44 24 28 4C 89 74 24 20 E8";  // call at +0x17
 static const char* SIG_PROP_PLACE_CALL = "44 8B 07 48 8D 95 20 01 00 00 48 8D 8D 70 01 00 00 E8 ?? ?? ?? ?? 0F B6 D8";
 static const char* SIG_PROP_PAY_A = "49 8D 90 10 01 00 00 45 0F B6 80 F8 01 00 00 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ??";
 static const char* SIG_PROP_PAY_B = "41 B0 01 48 8D 95 C0 04 00 00 48 8D 8D D0 03 00 00 E8 ?? ?? ?? ?? 84 C0";
@@ -5663,6 +5675,7 @@ static void draw_exact_window() {
 
 #include "objects.h"
 #include "props.h"
+#include "placeitems.h"
 #include "blueprint_ui.h"
 
 static void mod_screen_hook(void*, void*, void*, void*) {
@@ -6904,6 +6917,7 @@ static DWORD WINAPI init_thread(void*) {
     install_overlap();                              // also on a dedicated server
     install_objects();
     install_props();
+    install_place_items();
     if (!g_cxOrig) LOG(.str("free placement not available"));
     if (!g_dedicated) if (uint8_t* rf = find_hookable("RenderFrame", SIG_RENDER_FRAME, 5)) g_renderFrameOrig = hook(rf, 5, (void*)render_frame_thunk);
     if (!g_renderFrameOrig) LOG(.str("render camera: not available (the box may sit off behind the exact window)"));

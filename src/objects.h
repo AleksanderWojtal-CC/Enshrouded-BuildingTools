@@ -337,7 +337,16 @@ static uint8_t prop_pay_hook(uint8_t* mode, CostList* list, uint8_t consume) {
     return 1;
 }
 static bool prop_place_fix(const uint8_t* info, uint8_t* copy);
+static void pi_before_place(void* ctx, const uint8_t* info, uint32_t item);   // placeitems.h
+static void pi_after_place();
+static uint8_t prop_place_inner(void* ctx, uint8_t* info, uint32_t item);
 static uint8_t prop_place_hook(void* ctx, uint8_t* info, uint32_t item) {
+    pi_before_place(ctx, info, item);
+    const uint8_t r = prop_place_inner(ctx, info, item);
+    pi_after_place();
+    return r;
+}
+static uint8_t prop_place_inner(void* ctx, uint8_t* info, uint32_t item) {
     alignas(16) static uint8_t moved[0x50];          // the click with the exact rotation and nudge (props.h)
     if (prop_place_fix(info, moved)) info = moved;
     LONG stage = g_objStageTid == GetCurrentThreadId() ? InterlockedExchange(&g_objStage, 0) : 0;

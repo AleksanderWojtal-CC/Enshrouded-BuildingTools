@@ -1341,3 +1341,91 @@ objects on the 0.5 m grid even with the game's snapping off.
 - dev6: the free placement post-hook rounds an object's position to 0.5 m only when q[0xe] is
   set, else writes `camera + forward × distance` unrounded; blocks keep the grid. Logs
   "free placement: object snapping on/off (query e/f/10 .., player state mask ..)" on change.
+
+## Placing inventory items (0.35.0 research, 1.0.1.2 Hotfix #5 client RVAs, exe sha 5d9ef2f1)
+
+Request: every inventory item (fruit, resources, weapons) has a 3D model; right-click an item
+-> "Place" -> the normal object placement (free placement, snapping, overlap, numpad keys);
+switching items stops it. Analysed offline (tools/re, index rebuilt for this exe; the system
+table was re-read from the exe: name / length / fn / component lists).
+
+### Item definitions (keen::ItemInfo, 0x828)
+- World models every item has: **iconModel +0x57c** (`ObjectReference<Model>`, also the 3D
+  preview in the inventory), optional **overridePickupModels +0x20** (`BlobArray<
+  PickupModelOverride>`, 16-byte model refs), optional **overridePickupEntity +0x28**
+  (`ecs::TemplateReference`). Equipment: `EquipmentSetup` +0x104: visualEntity +0x148,
+  visualModel +0x158, cursorModel +0x36c, cursorSkinnedModel +0x37c, visualModels +0x4b8.
+- Placed objects: `EquipmentSetup.placedEntity` = **item +0x3c0** (the PlaceProp template),
+  placementAABBmin/max +0x3d0 / +0x3dc, placementColliders +0x400, **placementConsume +0x43c**.
+  Non-placeable items have no template (to be confirmed for every item with the dev1 dump).
+- `ItemFlags` +0x5d8: 0 HasKnowledgeUnlocks, **1 HasPIDE**, 2 IsContainer, 3 IsBlueprint, ...
+  8 IsNpc, 9 IsCookable, ... 17 IsSalvageable, 19 IsLogicEntity (0x80000, the "logic object"
+  bit PlaceProp tests), 20 IsFactoryEntity. **PIDE** = the per-item data entity of an item
+  instance (`ItemData` {count, pide}; `ItemInstanceInfo.pide`): weapons / armour keep their
+  durability, gems, upgrades there. pidEntity template at +0x54c.
+
+### Items as world entities: the game's pickups
+- Components: `PickupItem` (0x1c: +0 itemId, +4 ItemReference, +0x14 level, +0x18 rarity,
+  +0x1a pickupAmount), `PickupItemModelSetup` (tag), `PickupItemZone` (auto pick-up in range),
+  `PickupLootSlot` (0x20: +0 genericPickupItem template, +0x10 spawned entity, spawn item /
+  level / rarity / amount), `ResourceNodePickupDrops` (pickupItemReference template, dropInWorld).
+- Systems (server unless noted): random_pickup_loot_spawner **40aa80** (PickupLootSlot: the
+  items lying in ruins), random_pickup_loot_spawner_init 40b790, **loot_pickup_item 407f00**
+  (InteractionOfferRuntime + PickupItem, DestroyOnLoot: the "pick up" interaction),
+  loot_pickup_in_range 407d50 (PickupItemZone), pickup_item_setup 4092d0, area_loot 2d2fc0
+  (PickupItem + Velocity: dropped loot that falls), **pickup_item_model_setup_static 3420d0**.
+- Spawn: random_pickup_loot_spawner calls the ECS spawn **95f7f0**(writer, &out entity, a, b,
+  &template guid, &{entries, count}, u8, u8) at **40b13f**; template = item +0x28 when set,
+  else the slot's genericPickupItem. Its component list (0x18 entries {u32 hash, data*, size}):
+  CurrentTransform 0x027ac564 (0x38), DespawnLink 0x7a10128f (8), **PickupItem 0x08775a90
+  (0x1c)**, **PickupItemModelSetup 0xba7e7a9e (1)**. Hash = low 32 bits of the reflection
+  descriptor's +0x50 hash (not FNV of the name).
+- pickup_item_model_setup_static: for each new PickupItem: e94470(itemId) -> a random entry of
+  overridePickupModels, else iconModel (+0x57c); writes **ModelDynamic** (0x29a43465, +0x10
+  newModel) and removes PickupItemModelSetup. So any item becomes a visible world entity with
+  its own model: the generic pickup template + those three components.
+- Saving: `ecs::DoNotSave` / `ForceSave` tags exist; whether the generic pickup template is
+  saved is template data (not in the exe). Must be tested in game (dev1 PlaceAsPickup).
+
+### PlaceProp with a non-prop item
+- PlaceProp **48deb0** returns 0 at once when info +0 (the template guid) is zero (48dedb), after
+  the place system already paid the cost (2dab64 / 2dabc1): calling it for a non-prop item would
+  charge and place nothing.
+- Its spawn **48d410** calls the same 95f7f0 at **48d70f** with CurrentTransform 0x027ac564,
+  DisableRandomLootOnDestroy 0x72462ce1, UsedItem 0x0b02361d (itemId), CollisionFeedbackMaterial
+  0x38349d86 (+0x10 itemId). Then flag 0x80000 -> LogicEntityPlacedEvent, undo record 498910,
+  BuildingPlaceEvent 497480.
+- A prop template with a non-prop item: the dismantle refund 492830 (method 1) gives back
+  {item, 1} only when the item's placementConsume (+0x43c) is set: non-prop items -> **nothing
+  back (item loss)**. The item's own CursorConfig (+0x16c) / AABBs / colliders are empty, so the
+  game's ghost and checks have nothing to work with either. Not the way to go.
+- The pickup way instead: spawn the pickup template (CurrentTransform from the ghost + PickupItem
+  {item, amount 1} + PickupItemModelSetup); taking it back is the game's own loot_pickup_item
+  (destroys the entity, gives the PickupItem's item): no duplication, no loss for items without
+  per-instance data. Items with a PIDE (weapons, armour: durability, gems, upgrades) would lose
+  that data: refuse them (flag bit 1 / a non-zero pide in the slot).
+
+### Inventory right-click menu
+- The entries are `input_mapping::runtime::UiActionId` values (92): 66 SalvageItem,
+  67 ItemUseFromBackpack, 68/69 EquipFromBackpack(Secondary), 70 EquipVanityFromBackpack,
+  71 UnequipFromBackpack, **72 SplitStack**, 73 Gift, ... Labels: switch at **d46920** (and the
+  table at d4778a), `FbUiLocaUiActionLabels` (FbUiBundle +0x10 +0x20c0): +0x400 backpackActions,
+  +0x410 backpackSplitStack, +0x420 backpackDeleteItem, +0x430 backpackSalvageItem,
+  +0x3b0 placeNpcInWorld. The function that builds the backpack's list and the one that runs
+  the chosen action were not found yet. Adding "Place" = a new id (>= 92) in that list, its label
+  in d46920's switch, its handler: three hooks in the UI code, the most fragile part across patches.
+- Server side the menu's actions are `ClientPlayerInputData` actions: +0x1dc itemAction
+  (`ItemAction` {slot, secondary slot, version, type: 0 Inspect, 1 Consume, 2 Trash, 3 UnlockPerk,
+  4 Tint, 5 TintRemove}), +0x0 inventoryTransferAction (split = type 3 CustomAmount). A "place"
+  needs no new server action if the placement runs in the server's PlaceProp path (the mod on
+  the server).
+
+### 0.35.0-dev1 (diagnostics, src/placeitems.h)
+- `[Debug] DumpItems=1`: the first object placed in a session writes the item registry (map at
+  registry +0x38: +8 occupancy bits, +0x10 capacity, +0x28 u32 keys, +0x40 ItemInfo*; e86770)
+  to BuildingTools-items.txt.
+- Hook of 95f7f0 at 40b13f (SIG_PI_PICKUP_SPAWN): logs each pickup template the game spawns.
+- `[Debug] PlaceAsPickup=1` (own world): hook of 95f7f0 at 48d70f (SIG_PI_PROP_SPAWN) while
+  the mod's prop_place_hook runs for the player's own click: the object's spawn becomes the
+  pickup template with the object's own item (its cost already paid by the game). Test: model
+  shown, stays put (no physics), E gives the object back, save / reload, seen by a joined player.
