@@ -1518,3 +1518,57 @@ only; untested in game at the time of writing.
 - **Marker**: the object path drawer (vkdraw.h path_mvp, path.vert markers) draws one
   marker at that spot when no object path is live (set_item_mark); the camera ring gets
   the cursor camera as with an object in hand.
+
+### 0.35.0-dev4: G refused on the game screen, no marker, the request replay
+
+- **dev3 test** (Aleksander, 2026-11-17, log bt-pipeline/test-logs/place-items-dev3): the
+  hand item was right and G was caught, but every press logged "screen -1 ... not on the
+  game screen" while the UI hook logged "hud screen 1"; aim "none", up to 15 s old;
+  nothing placed, no marker. Template file written (9d5c5ac1...).
+- **Screen**: the key handler read the screen itself with hud_screen_byte(), whose UI
+  context global (*g_uiCtxGlobal) is only set while the game's UI runs; from the mod's
+  input thread it is null, so -1. dev4 uses g_hudScreen / g_hudScreenTick, written by
+  play_ui_hook (the "hud screen N" lines), as every other key does.
+- **Aim**: client_cursor (294620, the only client system that reads VoxelWorld) casts the
+  ray 28caa0 unconditionally for the local player once its body runs (the only branches
+  past 295608 are "no entity" 294669, "not the local player" 294744 via 3bb740, and
+  allocator failures), but with a material or food in hand the system body ran only for a
+  frame or two after a hand change (4 rays in 40 s, each at an "in hand" line). Most likely
+  the ECS runs it on component changes only; with a building item / object the cursor
+  changes every frame. Not forced. The ray itself goes to a physics query (a0e090 with
+  [cursor deps +0x198], mask +0x5c8) built from the camera at deps +0x640/+0x658.
+- **dev4 aim**: the mod's own ray, every frame, from the hand hook (client_cycle_inventory_
+  stock runs every frame: 5173 reads in about 2 minutes): camera of the latest frame from
+  the camera ring (render camera, found via render_cam_find; the cursor camera when it
+  runs), forward = quaternion * +z as for the hammer (CxSeen.fwd), walked through 0.5 m
+  voxels (core::voxel_ray, Amanatides & Woo) up to 12 m, cells within 0.3 m of the camera
+  skipped. A cell's state comes from the hover code's blocked-voxel query (g_voxQuery with
+  g_objWorld) on a 1x48x1 column, cached 1.5 s, at most 32 new columns a frame (the walk
+  resumes next frame when one is missing). Hit = entry point on the voxel face, normal =
+  that face. The game's ray still wins when it ran in the last 100 ms (it sees props). Props
+  are not voxels: the voxel ray passes through tables etc. Thread: the voxel query is
+  called from client_cycle_inventory_stock's thread, not client_cursor's (the only other
+  readers of the voxel world in the mod run in client_cursor).
+- **Request replay (found offline, would have hit on the first successful press)**: the
+  encoder's src (input_encode_hook) is a per-frame COPY of ClientPlayerInput: 3a8cf0 appends
+  a 0x3c0 history entry, 3a54d0 clears it, the component (r13) is copied in at 3a9099, then
+  3aba10 encodes entry+8. The client sets ItemAction only on events (3af670: slot, version =
+  9bd990(world) = [world+0xe17e9c], a tick counter, type). inventory_actions runs the action
+  whenever PlayerInput.version (+0x1f4) differs from ServerConsumedPlayerInput +0x80 and then
+  stores it (404e10 / 404f2b). dev3 patched one frame only: the next frame's packet carries
+  the game's old action and version again, which differs from ours, so the server would have
+  re-run the player's last real item action (Trash / Tint / UnlockPerk on that old slot).
+  dev4 keeps our ItemAction in every packet until the game's own version changes (then the
+  game's new action goes out unchanged and our override ends; a press in the same frame as
+  a game action waits a frame). Our versions have the top bit set ((prev + 1) | 0x80000000)
+  so they never meet the tick counter. pi_input runs even with the mod switched off while
+  the override is on.
+- **Press path, checked offline against 1.0.1.2 Hotfix #5**: 404e50.. dispatch: type 0 ->
+  3ff670(&PlayerInput+0x1e4, ctx = rbp-0x60) at 404f13 (hooked); slot -> instance 3854f0
+  (out, slot, [ctx+0x148], [ctx+0x168], [ctx]) as at 404e75; writer 9bd3e0([ctx]) as at
+  404ead; spawn 95f7f0(writer, &out, creator, creator, guid, list, 0, global byte) like
+  PlaceProp at 48d70f (the loot spawner at 40b13f passes the same creator twice). Each step
+  logs: client "request N ... sent as item action v...", server "server got request N",
+  "template", "take item ... status", "spawn at", "spawn result entity", "placed" or
+  "rolled back"; the client flashes the result.
+

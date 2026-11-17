@@ -257,7 +257,8 @@ static volatile LONG g_piResult = 0;                 // server -> client: 1 plac
 // (query mode 0), and the game shows no crosshair, so the mod draws a marker at that hit and places
 // the item there. No hit within kPiRange of the camera: no marker, the key refuses.
 static const double kPiRange = 12.0;                 // metres from the camera
-struct PiAim { int64_t hit[3]; float nrm[3]; double dist; uint8_t status, ok; DWORD tick; };
+struct PiAim { int64_t hit[3]; float nrm[3]; double dist; uint8_t status, ok, src; DWORD tick; };   // src 1 game ray, 2 voxel ray
+static const char* pi_aim_src(const PiAim& a) { return a.src == 1 ? "game ray" : a.src == 2 ? "voxel ray" : "no ray"; }
 static PiAim g_piAim;
 static volatile LONG g_piAimLogs = 0;
 static bool pi_available();
@@ -281,7 +282,7 @@ static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, uint8_t* sys, c
     }
     a.dist = finite ? core::core_sqrt((float)d2) : -1.0;
     a.ok = a.status == 0 && finite && (h[0] != 0.f || h[1] != 0.f || h[2] != 0.f) && a.dist <= kPiRange;
-    a.tick = now;
+    a.tick = now; a.src = 1;
     g_piAim = a;
     if (InterlockedIncrement(&g_piAimLogs) <= 4) {      // the first few, to check the layout in the next test
         Buf l; l.str("place item: aim ray status ").u(a.status).str(" hit (").f(h[0], 3).c(',').f(h[1], 3).c(',').f(h[2], 3).str(") normal (")
@@ -301,6 +302,105 @@ static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, uint8_t* sys, c
     }
 }
 static bool pi_aim_ok(PiAim* out) { const PiAim a = g_piAim; if (out) *out = a; return a.ok && GetTickCount() - a.tick < 500; }
+
+// dev4: the aim of every frame. dev3's test showed client_cursor (and with it the game's ray above)
+// runs only for a frame or two after the hand item changes when a material or food is held (4 rays
+// in 40 s), so the marker never showed and G found no aim. The mod casts its own ray from the camera
+// of the frame (the render camera, vkdraw's ring) through the voxel world, with the hover code's voxel
+// query (one column of 48 voxels per (x, z), cached), from the hand hook (client_cycle_inventory_stock
+// runs every frame). Objects (props) are not voxels: the ray goes through them. The game's ray, when it
+// did run in the last 100 ms, is used as before.
+struct PiCol { int32_t vx, vz, v0; DWORD tick; uint64_t bits; };
+static PiCol g_piCol[1024];
+static int g_piColBudget = 0;
+static int pi_vox_solid(int64_t x, int64_t y, int64_t z) {
+    if (x < 0 || z < 0 || y < 24 || x > 0x7fffffff || z > 0x7fffffff || y > 0x7fffffff) return 0;
+    const int32_t vx = (int32_t)x, vz = (int32_t)z, vy = (int32_t)y;
+    const int32_t v0 = (int32_t)core::floor_div(vy - 24, 16) * 16;    // vy - v0 in [24, 40): inside the 48 voxels
+    const uint32_t h = ((uint32_t)vx * 73856093u ^ (uint32_t)vz * 19349663u ^ (uint32_t)v0 * 83492791u) & 1023;
+    PiCol& c = g_piCol[h];
+    const DWORD now = GetTickCount();
+    if (!(c.tick && c.vx == vx && c.vz == vz && c.v0 == v0 && now - c.tick < 1500)) {
+        void* world = g_objWorld;
+        if (g_piColBudget <= 0 || !g_voxQuery || !world || readable_len(world, 16) < 16) return -1;
+        void* w0 = ((void**)world)[0]; void* w1 = ((void**)world)[1];
+        if (!w0 || !w1) return -1;
+        g_piColBudget--;
+        static uint8_t ones[48];
+        static int32_t hits[48][3];
+        if (!ones[0]) memset(ones, 1, sizeof ones);
+        VoxQuery q = {};
+        q.data = ones; q.count = 48; q.bits = 0;
+        q.size[0] = q.rsize[0] = 1; q.size[1] = q.rsize[1] = 48; q.size[2] = q.rsize[2] = 1;
+        q.pos[0] = vx; q.pos[1] = v0; q.pos[2] = vz;
+        for (int a = 0; a < 3; a++) { q.axis[a] = (uint32_t)a; q.pos3[a] = 1; }
+        VoxList list = { hits, 0, 48, nullptr, 0 };
+        g_voxQuery(&list, w0, w1, &q);
+        uint64_t bits = 0; const uint64_t nh = list.count < 48 ? list.count : 48;
+        for (uint64_t k = 0; k < nh; k++) {
+            const int d = hits[k][1] - v0;
+            if (hits[k][0] == vx && hits[k][2] == vz && d >= 0 && d < 48) bits |= 1ull << d;
+        }
+        c.vx = vx; c.vz = vz; c.v0 = v0; c.bits = bits; c.tick = now ? now : 1;
+    }
+    return (int)((c.bits >> (vy - v0)) & 1);
+}
+static volatile LONG g_piVoxLogs = 0;
+static void pi_aim_frame() {
+    static DWORD last = 0; static LONG busy = 0;
+    const DWORD now = GetTickCount();
+    if (now - last < 8 || !pi_available()) return;
+    if (InterlockedExchange(&busy, 1)) return;
+    last = now;
+    const PiAim prev = g_piAim;
+    static int lastWhy = -1;
+    int why = 0;                                          // why there is no voxel ray (logged once per reason)
+    if (prev.src == 1 && now - prev.tick < 100) why = -1; // the game's own ray is live: keep it
+    else if (!g_voxQuery) why = 1;
+    else if (!g_objWorld) why = 2;
+    else if (now - g_camSysTick > 250 || g_camN < 1) why = 3;
+    if (why == 0) {
+        int64_t cam[3] = {}; float q[4] = { 0, 0, 0, 1 }; bool ok = false;
+        for (int tries = 0; tries < 4 && !ok; tries++) {
+            const CamSnap& c = g_camRing[(g_camN - 1) & 15];
+            const LONG s0 = c.seq; if (s0 & 1) continue;
+            memcpy(cam, c.cam, 24); memcpy(q, c.rot, 16);
+            ok = c.seq == s0;
+        }
+        const float x = q[0], y = q[1], z = q[2], w = q[3];
+        double fwd[3] = { 2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y) };
+        const double fl = core::core_sqrt((float)(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]));
+        if (!ok || !(fl > 0.5 && fl < 1.5)) why = 4;
+        else {
+            for (int a = 0; a < 3; a++) fwd[a] /= fl;
+            double o[3], hit[3], dist = 0; int nrm[3];
+            for (int a = 0; a < 3; a++) o[a] = (double)cam[a] / core::kFix;
+            g_piColBudget = 32;
+            const int r = core::voxel_ray(o, fwd, 0.5, 0.3, kPiRange, pi_vox_solid, hit, nrm, &dist);
+            if (r >= 0) {                                     // r < 0: columns still to read, next frame
+                PiAim a = {};
+                a.src = 2; a.tick = now; a.status = r == 1 ? 0 : 1; a.ok = r == 1; a.dist = r == 1 ? dist : -1.0;
+                if (r == 1) for (int k = 0; k < 3; k++) { a.hit[k] = (int64_t)(hit[k] * core::kFix); a.nrm[k] = (float)nrm[k]; }
+                g_piAim = a;
+                if (a.ok && InterlockedIncrement(&g_piVoxLogs) <= 3)
+                    LOG(.str("place item: voxel ray hit (").f((float)hit[0], 3).c(',').f((float)hit[1], 3).c(',').f((float)hit[2], 3).str(") normal (")
+                        .i(nrm[0]).c(',').i(nrm[1]).c(',').i(nrm[2]).str(") ").f((float)dist, 2).str(" m from the camera (").fix(cam[0]).c(',').fix(cam[1]).c(',').fix(cam[2]).c(')'));
+                if (a.ok && g_cfg.drawBox) {
+                    int64_t m[3];
+                    for (int k = 0; k < 3; k++) m[k] = a.hit[k] + (int64_t)((double)a.nrm[k] * 0.05 * core::kFix);
+                    set_item_mark(m);
+                }
+            }
+        }
+    }
+    if (why > 0 && why != lastWhy) {
+        static const char* const txt[] = { "", "no voxel query (block query not available)", "no voxel world seen yet",
+                                           "no camera of this frame (render camera not found yet)", "camera not readable" };
+        LOG(.str("place item: no aim this frame: ").str(txt[why]));
+    }
+    if (why >= 0) lastWhy = why;
+    InterlockedExchange(&busy, 0);
+}
 static int64_t g_piPos[3]; static float g_piRot[4];  // the spawn transform of the current request
 
 // The hand item stays known after its last read: client_cycle_inventory_stock does not run every
@@ -317,7 +417,7 @@ static void pi_press(const PiAim& aim) {
     if (g_piState != PI_IDLE && GetTickCount() - g_piReq.tick < 3000) { LOG(.str("place item: refused, request ").u(g_piReq.seq).str(" still waits for the server")); return; }
     if (!aim.ok || GetTickCount() - aim.tick >= 500) {
         flash(T(S_PI_NO_SURFACE)); beep(MB_ICONHAND);
-        LOG(.str("place item: refused, no surface in aim (ray status ").u(aim.status).str(", ").f((float)aim.dist, 2).str(" m, age ")
+        LOG(.str("place item: refused, no surface in aim (").str(pi_aim_src(aim)).str(", status ").u(aim.status).str(", ").f((float)aim.dist, 2).str(" m, age ")
             .u(aim.tick ? GetTickCount() - aim.tick : 0).str(" ms)"));
         return;
     }
@@ -327,25 +427,52 @@ static void pi_press(const PiAim& aim) {
     memcpy(g_piReq.slot, h.slot, 8); g_piReq.item = h.item; g_piReq.seq = (uint32_t)InterlockedIncrement(&g_piSeq); g_piReq.tick = now;
     g_piResult = 0;
     LOG(.str("place item: request ").u(g_piReq.seq).str(" item ").u(h.item).str(" from slot ").x(*(uint32_t*)h.slot).c('/').u(h.slot[4])
-        .str(" at (").fix(g_piPos[0]).c(',').fix(g_piPos[1]).c(',').fix(g_piPos[2]).str("), ").f((float)aim.dist, 2).str(" m from the camera, normal (")
+        .str(" at (").fix(g_piPos[0]).c(',').fix(g_piPos[1]).c(',').fix(g_piPos[2]).str("), ").str(pi_aim_src(aim)).c(' ').f((float)aim.dist, 2).str(" m from the camera, normal (")
         .f(aim.nrm[0], 2).c(',').f(aim.nrm[1], 2).c(',').f(aim.nrm[2], 2).c(')'));
     InterlockedExchange(&g_piState, PI_SEND);
 }
 
-// client input packet (input_encode_hook): the request as an Inspect ItemAction with the marker
+// client input packet (input_encode_hook): the request as an Inspect ItemAction with the marker.
+// dev4: the encoder's src is a COPY of the ClientPlayerInput component made for each frame (3a8cf0
+// copies 0x3b8 bytes into the input history at 3a9099, then encodes it), and the server runs an item
+// action whenever its version differs from the last one it ran (inventory_actions 404e10 / 404f2b).
+// dev3 changed one frame only: the next frame would carry the game's own action again with its old
+// version, and the server would have run THAT action a second time (a Trash, say, on whatever now
+// sits in that slot). dev4 keeps our action in every packet until the game makes its own next action
+// (the component's version changes; the game takes it from a world tick counter, 9bd990), and gives
+// ours versions with the top bit set, which that counter does not reach.
+static volatile LONG g_piOvOn = 0;            // our action replaces the game's in every packet
+static uint32_t g_piOvGameVer = 0;            // the game's own action version when ours went in
+static uint8_t g_piOvAct[0x18];               // our ItemAction
 static void pi_input(uint8_t* src) {
-    if (g_piState != PI_SEND || !src || !readable(src + 0x1dc, 0x18)) return;
+    if (!src || !readable(src + 0x1dc, 0x18)) return;
     uint8_t* a = src + 0x1dc;
-    memcpy(a, g_piReq.slot, 8);
-    *(uint32_t*)(a + 8) = kPiMarker; a[0xc] = kPiMarkerIdx; a[0xd] = a[0xe] = a[0xf] = 0;
-    *(uint32_t*)(a + 0x10) += 1;
-    a[0x14] = 0;                                              // ItemActionType Inspect
-    g_piReq.tick = GetTickCount();
-    InterlockedExchange(&g_piState, PI_SENT);
-    LOG(.str("place item: request ").u(g_piReq.seq).str(" sent as item action v").u(*(uint32_t*)(a + 0x10)));
+    const uint32_t ver = *(uint32_t*)(a + 0x10);
+    static uint32_t lastVer = 0; static bool seen = false;
+    const bool gameActed = seen && ver != lastVer;            // the game made an action this frame
+    lastVer = ver; seen = true;
+    if (g_piOvOn && ver != g_piOvGameVer) {
+        InterlockedExchange(&g_piOvOn, 0);
+        LOG(.str("place item: the game made its own item action (type ").u(a[0x14]).str(", v").u(ver).str("): it goes out as usual"));
+    }
+    if (g_piState == PI_SEND && !gameActed) {
+        uint8_t act[0x18];
+        memcpy(act, g_piReq.slot, 8);
+        *(uint32_t*)(act + 8) = kPiMarker; act[0xc] = kPiMarkerIdx; act[0xd] = act[0xe] = act[0xf] = 0;
+        const uint32_t prev = g_piOvOn ? *(uint32_t*)(g_piOvAct + 0x10) : ver;
+        *(uint32_t*)(act + 0x10) = (prev + 1) | 0x80000000u;
+        *(uint32_t*)(act + 0x14) = 0;                                 // ItemActionType Inspect (+ padding)
+        memcpy(g_piOvAct, act, 0x18);
+        g_piOvGameVer = ver;
+        InterlockedExchange(&g_piOvOn, 1);
+        g_piReq.tick = GetTickCount();
+        InterlockedExchange(&g_piState, PI_SENT);
+        LOG(.str("place item: request ").u(g_piReq.seq).str(" sent as item action v").x(*(uint32_t*)(act + 0x10)).str(" (game's own v").u(ver).c(')'));
+    }
+    if (g_piOvOn) memcpy(a, g_piOvAct, 0x18);
 }
 
-// game thread (client_cycle_inventory_stock, not every frame): the hand's ItemInfo
+// game thread (client_cycle_inventory_stock, every frame: 5173 reads in 2 minutes in the dev3 log): the hand's ItemInfo
 static uint8_t* pi_hand_info_hook(uint32_t item, void* reg) {
     uint8_t* it = g_piItemById(item, reg);
     InterlockedIncrement(&g_piHandReads);
@@ -362,6 +489,7 @@ static uint8_t* pi_hand_info_hook(uint32_t item, void* reg) {
         g_piHand = h;
         if (!g_bpItemReg && reg) g_bpItemReg = reg;           // item names for the hint (bpobjects.h)
     }
+    pi_aim_frame();                                           // every frame: the aim and its marker
     return it;
 }
 
@@ -374,17 +502,20 @@ static void pi_key_poll(bool focus) {
     const bool down = g_cfg.keyPlaceItem > 0 && focus && key_down(g_cfg.keyPlaceItem);
     if (down && !was) {
         const PiHand h = g_piHand;
-        uint8_t* scr = hud_screen_byte();
-        const int screen = scr ? *scr : -1;
+        // dev4: the HUD screen as the UI hook saw it (g_hudScreen, the "hud screen N" log line), as every
+        // other key reads it. dev3 read it here with hud_screen_byte(), whose UI context is only set while the
+        // game's UI runs: from this thread it was always missing (-1), so every press was refused.
+        const DWORD now = GetTickCount();
+        const int screen = (int)g_hudScreen; const DWORD screenAge = now - g_hudScreenTick;
+        const bool onGame = wheel_screen(screen) && screenAge < 500;
         const char* why = h.item ? pi_why_not(h.info, h.pide) : "nothing in hand read yet";
         PiAim aim; const bool aimOk = pi_aim_ok(&aim);
-        const DWORD now = GetTickCount();
         const char* gate = g_modOff ? "mod off" : g_menuOpen ? "menu open" : g_objWin ? "object window open" :
-                           !wheel_screen(screen) ? "not on the game screen" : why ? "item not placeable" : nullptr;
+                           !onGame ? "not on the game screen" : why ? "item not placeable" : nullptr;
         char k[32]; vk_name(g_cfg.keyPlaceItem, k);
         LOG(.str("place item: key ").str(k).str(" pressed: hand item ").u(h.item).str(" slot ").x(*(uint32_t*)h.slot).c('/').u(h.slot[4])
             .str(" (read ").u(h.tick ? now - h.tick : 0).str(" ms ago, ").i(g_piHandReads).str(" reads) ").str(why ? why : "can be placed")
-            .str("; screen ").i(screen).str("; aim ").str(aimOk ? "ok " : "none ").f((float)aim.dist, 2).str(" m status ").u(aim.status)
+            .str("; screen ").i(screen).str(" (").u(screenAge).str(" ms ago); aim ").str(aimOk ? "ok " : "none ").str(pi_aim_src(aim)).c(' ').f((float)aim.dist, 2).str(" m status ").u(aim.status)
             .str(" age ").u(aim.tick ? now - aim.tick : 0).str(" ms -> ").str(gate ? gate : "go"));
         if (!gate) pi_press(aim);
     }
@@ -483,6 +614,8 @@ static PiPlaced g_piPlacedList[64]; static int g_piPlacedN = 0;
 alignas(16) static uint8_t g_piTx[0x7400];           // the transaction (the game keeps it on the stack: 0x71f0)
 static void pi_server_place(uint8_t* act, uint8_t* ctx) {
     const PiReq req = g_piReq;
+    LOG(.str("place item: server got request ").u(req.seq).str(" (v").x(*(uint32_t*)(act + 0x10)).str(", slot ").x(*(uint32_t*)act).c('/').u(act[4])
+        .str(", client state ").i(g_piState).c(')'));
     if (g_piState != PI_SENT || memcmp(req.slot, act, 8)) {
         static LONG n = 0;
         if (InterlockedIncrement(&n) <= 5) LOG(.str("place item: a request from another player (slot ").x(*(uint32_t*)act).c('/').u(act[4]).str(") ignored: own world only for now"));

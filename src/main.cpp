@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.0-dev3"
+#define MOD_VERSION "0.35.0-dev4"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -4025,7 +4025,7 @@ static void prop_encode_end(uint8_t* src, const PropSent* ps);
 static void pi_input(uint8_t* src);                    // placeitems.h
 static uint64_t input_encode_hook(uint8_t* out, uint8_t* src, uint8_t* flags, uint64_t a4) {
     PROF(PF_INPUT);
-    if (src && !g_modOff) pi_input(src);
+    if (src) pi_input(src);                             // also with the mod off: a sent Place item request stays in the packets (placeitems.h)
     uint8_t* item = flags && (*flags & 1) && !g_modOff && src && (building_now() || GetTickCount() - g_liveItemTick < 500) ? building_item() : nullptr;
     CursorXf saved, aim;
     const bool patch = item && freecam_aim(src, item, &aim);

@@ -797,6 +797,23 @@ int main(int argc, char** argv) {
         double y = 0;
         CHECK(obj_column_top(0x0Full | (0x3ull << 10), 48, 100, 50.0, &y) && fabs(y - 52.0) < 1e-9 &&
               obj_column_top(0x0Full | (0x3ull << 10), 48, 100, 55.0, &y) && fabs(y - 56.0) < 1e-9, "objects: ground = nearest surface top");
+        {   // Place item's aim: a ray through 0.5 m voxels
+            auto floor10 = [](int64_t, int64_t vy, int64_t) { return vy <= 10 ? 1 : 0; };   // ground top at y = 5.5 m
+            auto wall = [](int64_t vx, int64_t, int64_t) { return vx >= 8 ? 1 : 0; };        // wall face at x = 4 m
+            auto unknown = [](int64_t, int64_t vy, int64_t) { return vy <= 12 ? -1 : 0; };
+            double o[3] = { 1.2, 8.0, 1.3 }, down[3] = { 0, -1, 0 }, hit[3], dd = 0; int nr[3];
+            int r = voxel_ray(o, down, 0.5, 0.3, 12.0, floor10, hit, nr, &dd);
+            CHECK(r == 1 && fabs(hit[1] - 5.5) < 1e-9 && nr[0] == 0 && nr[1] == 1 && nr[2] == 0 && fabs(dd - 2.5) < 1e-9, "place item: ray hits the ground top");
+            const double s = 1.0 / sqrt(2.0);
+            double o2[3] = { 1.0, 3.0, 1.0 }, diag[3] = { s, 0, s };
+            r = voxel_ray(o2, diag, 0.5, 0.3, 12.0, wall, hit, nr, &dd);
+            CHECK(r == 1 && fabs(hit[0] - 4.0) < 1e-9 && nr[0] == -1 && nr[1] == 0 && fabs(hit[2] - 4.0) < 1e-9, "place item: ray hits a wall face");
+            double o3[3] = { 1.2, 20.0, 1.3 };
+            CHECK(voxel_ray(o3, down, 0.5, 0.3, 12.0, floor10, hit, nr, &dd) == 0, "place item: nothing within range");
+            CHECK(voxel_ray(o, down, 0.5, 0.3, 12.0, unknown, hit, nr, &dd) == -1, "place item: unknown cell stops the ray");
+            double o4[3] = { 4.1, 3.0, 1.0 }, east[3] = { 1, 0, 0 };   // starts inside the wall: skipped up to minDist
+            CHECK(voxel_ray(o4, east, 0.5, 0.3, 12.0, wall, hit, nr, &dd) == 1 && dd >= 0.3 && dd < 0.5, "place item: cells before minDist skipped");
+        }
         float q[4] = { 0, 0, 0, 1 }, t[4];
         obj_turn(q, kPi / 2, t);
         CHECK(fabs(t[1] - sin(kPi / 4)) < 1e-6 && fabs(t[3] - cos(kPi / 4)) < 1e-6, "objects: turn about up");

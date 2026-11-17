@@ -967,6 +967,42 @@ inline bool obj_column_top(uint64_t taken, int bits, int v0, double yRef, double
     return found;
 }
 
+// ---- a ray through the voxel grid (Place item's aim, placeitems.h): walks the cells of size
+// `cell` that the ray o + t*d (d a unit vector) passes, in order (Amanatides & Woo), and stops at
+// the first solid one. solid(x, y, z) on cell indices: 1 solid, 0 empty, -1 not known (the walk
+// stops without a result). Cells entered before minDist are not asked (a camera inside a wall).
+// Returns 1 with the entry point, the face's normal (one axis +-1) and the distance; 0 when
+// nothing solid lies within maxDist; -1 when a cell was not known.
+template <class Solid>
+inline int voxel_ray(const double o[3], const double d[3], double cell, double minDist, double maxDist, Solid solid,
+                     double hit[3], int nrm[3], double* dist) {
+    int64_t v[3]; int step[3]; double tMax[3], tDelta[3];
+    const double inf = 1e300;
+    for (int a = 0; a < 3; a++) {
+        v[a] = (int64_t)d_floor(o[a] / cell);
+        if (d[a] > 1e-12)       { step[a] = 1;  tMax[a] = ((double)(v[a] + 1) * cell - o[a]) / d[a]; tDelta[a] = cell / d[a]; }
+        else if (d[a] < -1e-12) { step[a] = -1; tMax[a] = ((double)v[a] * cell - o[a]) / d[a];       tDelta[a] = -cell / d[a]; }
+        else                    { step[a] = 0;  tMax[a] = inf; tDelta[a] = inf; }
+    }
+    double t = 0; int face = -1;
+    for (int it = 0; it < 100000 && t <= maxDist; it++) {
+        if (t >= minDist) {
+            const int s = solid(v[0], v[1], v[2]);
+            if (s < 0) return -1;
+            if (s > 0) {
+                for (int a = 0; a < 3; a++) { hit[a] = o[a] + d[a] * t; nrm[a] = 0; }
+                if (face >= 0) nrm[face] = -step[face]; else nrm[1] = 1;
+                *dist = t;
+                return 1;
+            }
+        }
+        int a = tMax[0] < tMax[1] ? (tMax[0] < tMax[2] ? 0 : 2) : (tMax[1] < tMax[2] ? 1 : 2);
+        if (tMax[a] >= inf) break;
+        t = tMax[a]; v[a] += step[a]; tMax[a] += tDelta[a]; face = a;
+    }
+    return 0;
+}
+
 // ---- blueprints (saved building areas, BuildingTools-Blueprints\*.btbp)
 // File (little endian): "BTBP", u16 version (1), u16 flags (0); float cell size[3] (metres);
 // u16 cells per axis[3] (x, y, z); u32 the held shape's item when saved; u16 material

@@ -12,9 +12,10 @@ changelog on Nexus Mods, so keep it short and written for players.
   tools, building materials, objects you can place anyway and anything with its own data
   (durability, gems, upgrades) are not offered. The text under the crosshair shows the key
   while a placeable item is selected, and a marker shows the exact spot where the item
-  will land (the game shows no crosshair for such items). With no ground or surface
-  within reach under the crosshair nothing is placed and a message says so. In a world
-  you joined it is refused for now.
+  will land (the game shows no crosshair for such items). The spot is the ground or the
+  block under the crosshair within 12 m of the camera (objects such as tables are looked
+  through for now). With no ground or block within reach nothing is placed and a message
+  says so. In a world you joined it is refused for now.
 
 ## 0.34.0
 
