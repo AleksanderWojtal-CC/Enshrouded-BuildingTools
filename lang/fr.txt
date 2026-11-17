@@ -126,6 +126,7 @@ key.number = touche {0}
 key.mouse_middle = Bouton central de la souris
 key.mouse4 = Souris 4
 key.mouse5 = Souris 5
+key.mouse_right = Clic droit
 
 # Building Tools menu
 menu.title = Building Tools
@@ -300,8 +301,9 @@ obj.key_mode = Placement d'objets : mode suivant (unique, ligne, courbe, cercle,
 obj.key_menu = Placement d'objets : fenêtre des réglages
 obj.key_undo = Placement d'objets : annuler (objet en main)
 obj.tool = Lignes d'objets
-obj.key_place_item = Poser un exemplaire de l'objet choisi dans la barre rapide là où vous visez
-obj.hud_place_item = Poser l'objet
+obj.key_place_item = Mode pose pour l'objet choisi dans la barre rapide (le clic droit en pose un)
+obj.hud_place_mode = Mode pose
+obj.hud_place = Poser
 obj.place_item_done = Objet posé : le ramassage du jeu (E) le reprend
 obj.place_item_remote = Poser des objets ne fonctionne pour l'instant que dans votre propre monde (solo ou hôte)
 obj.place_item_failed = L'objet n'a pas pu être posé (rien n'a été retiré)

@@ -126,6 +126,7 @@ key.number = tecla {0}
 key.mouse_middle = Botón central del ratón
 key.mouse4 = Ratón 4
 key.mouse5 = Ratón 5
+key.mouse_right = Clic der.
 
 # Building Tools menu
 menu.title = Building Tools
@@ -300,8 +301,9 @@ obj.key_mode = Colocación de objetos: siguiente modo (único, línea, curva, c�
 obj.key_menu = Colocación de objetos: ventana de ajustes
 obj.key_undo = Colocación de objetos: deshacer (objeto en la mano)
 obj.tool = Líneas de objetos
-obj.key_place_item = Colocar una unidad del objeto elegido en la barra rápida donde apuntas
-obj.hud_place_item = Colocar objeto
+obj.key_place_item = Modo colocar para el objeto elegido en la barra rápida (el botón derecho coloca uno)
+obj.hud_place_mode = Modo colocar
+obj.hud_place = Colocar
 obj.place_item_done = Objeto colocado: la recogida del juego (E) lo devuelve
 obj.place_item_remote = Colocar objetos solo funciona por ahora en tu propio mundo (un jugador o anfitrión)
 obj.place_item_failed = No se pudo colocar el objeto (no se quitó nada)

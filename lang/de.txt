@@ -126,6 +126,7 @@ key.number = Taste {0}
 key.mouse_middle = Mittlere Maustaste
 key.mouse4 = Maus 4
 key.mouse5 = Maus 5
+key.mouse_right = RMT
 
 # Building Tools menu
 menu.title = Building Tools
@@ -300,8 +301,9 @@ obj.key_mode = Objekte platzieren: nächster Modus (einzeln, Linie, Kurve, Kreis
 obj.key_menu = Objekte platzieren: Einstellungsfenster
 obj.key_undo = Objekte platzieren: Rückgängig (Objekt in der Hand)
 obj.tool = Objektlinien
-obj.key_place_item = Einen der gewählten Schnellleisten-Gegenstände dort ablegen, wohin du zielst
-obj.hud_place_item = Gegenstand ablegen
+obj.key_place_item = Ablegemodus für den gewählten Schnellleisten-Gegenstand (rechte Maustaste legt einen ab)
+obj.hud_place_mode = Ablegemodus
+obj.hud_place = Ablegen
 obj.place_item_done = Gegenstand abgelegt: Das Aufheben des Spiels (E) holt ihn zurück
 obj.place_item_remote = Gegenstände ablegen geht vorerst nur in deiner eigenen Welt (Einzelspieler oder Host)
 obj.place_item_failed = Der Gegenstand konnte nicht abgelegt werden (nichts wurde genommen)

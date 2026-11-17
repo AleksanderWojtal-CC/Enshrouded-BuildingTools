@@ -220,6 +220,16 @@ static bool g_piClientOk = false, g_piServerOk = false;
 struct PiHand { uint8_t slot[8]; uint32_t item, pide; uint8_t* info; DWORD tick; };
 static PiHand g_piHandNext;                          // instance read, ItemInfo not yet
 static PiHand g_piHand;                              // last complete read
+
+// ---- place mode (dev5, Aleksander's UX): off by default. G with a placeable item in hand turns it
+// on for that item (marker + "[RMB] Place <name>  [G] Cancel"); the right mouse button places one
+// (kept from the game by the mod's low-level mouse hook, main.cpp wheel_proc); G again, another hotbar
+// item (scroll or number key), a menu or another screen turn it off.
+// g_piMode (1 = place mode on) and g_piRmbClicks are defined in main.cpp, before the mouse hook
+static uint8_t g_piModeSlot[8]; static uint32_t g_piModeItem = 0;
+static void pi_mode_off(const char* why) {
+    if (InterlockedExchange(&g_piMode, 0)) LOG(.str("place item: place mode off (").str(why).c(')'));
+}
 static const char* pi_why_not(const uint8_t* it, uint32_t pide) {
     if (!it || !readable(it, 0x828)) return "unknown item";
     if (pide) return "has per-item data (durability, gems, upgrades)";
@@ -239,7 +249,9 @@ static uint8_t* pi_hand_inst_hook(uint8_t* out, uint64_t slot, uint64_t a, uint6
         memcpy(g_piHandNext.slot, r, 8);
         g_piHandNext.item = *(uint32_t*)(r + 8); g_piHandNext.pide = *(uint32_t*)(r + 12);
         g_piHandNext.tick = GetTickCount();
-    }
+        if (g_piMode && (g_piHandNext.item != g_piModeItem || memcmp(g_piHandNext.slot, g_piModeSlot, 8)))
+            pi_mode_off("another hotbar item");
+    } else if (g_piMode) pi_mode_off("nothing in hand");
     return r;
 }
 
@@ -265,7 +277,7 @@ static bool pi_available();
 static void set_item_mark(const int64_t* p);          // vkdraw.h
 static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, uint8_t* sys, const uint8_t* ray) {
     (void)out; (void)q;
-    if (!sys || !ray || !readable(sys + 0x640, 0x40) || !readable(ray, 0x20) || !pi_available()) return;
+    if (!sys || !ray || !readable(sys + 0x640, 0x40) || !readable(ray, 0x20) || !g_piMode || !pi_available()) return;
     const DWORD now = GetTickCount();
     const int64_t* cam = (const int64_t*)(sys + 0x640);
     PiAim a = {};
@@ -349,7 +361,7 @@ static volatile LONG g_piVoxLogs = 0;
 static void pi_aim_frame() {
     static DWORD last = 0; static LONG busy = 0;
     const DWORD now = GetTickCount();
-    if (now - last < 8 || !pi_available()) return;
+    if (now - last < 8 || !g_piMode || !pi_available()) return;
     if (InterlockedExchange(&busy, 1)) return;
     last = now;
     const PiAim prev = g_piAim;
@@ -494,32 +506,55 @@ static uint8_t* pi_hand_info_hook(uint32_t item, void* reg) {
 }
 
 static void pi_tpl_poll();
-// input thread, every 15 ms (input_thread in main.cpp): the key, the server's answer, the template file
+// main.cpp: right mouse button presses taken from the game in place mode (wheel_proc), the hook thread
+static bool pi_rmb_block_now() {
+    if (!g_piMode || g_modOff || g_menuOpen || g_objWin) return false;
+    return wheel_screen(g_hudScreen) && GetTickCount() - g_hudScreenTick < 500;
+}
+// input thread, every 15 ms (input_thread in main.cpp): the key, the right mouse button, the server's
+// answer, the template file
 static void pi_key_poll(bool focus) {
     pi_tpl_poll();
     if (!g_piClientOk) return;
+    const DWORD now = GetTickCount();
+    // dev4: the HUD screen as the UI hook saw it (g_hudScreen, the "hud screen N" log line), as every
+    // other key reads it (hud_screen_byte() has no UI context on this thread: always -1).
+    const int screen = (int)g_hudScreen; const DWORD screenAge = now - g_hudScreenTick;
+    const bool onGame = wheel_screen(screen) && screenAge < 500;
+    const char* off = g_modOff ? "mod off" : g_menuOpen ? "menu open" : g_objWin ? "object window open" :
+                      !onGame ? "not on the game screen" : !pi_available() ? "item not placeable" : nullptr;
+    if (g_piMode && off) pi_mode_off(off);
     static bool was = false;
     const bool down = g_cfg.keyPlaceItem > 0 && focus && key_down(g_cfg.keyPlaceItem);
     if (down && !was) {
         const PiHand h = g_piHand;
-        // dev4: the HUD screen as the UI hook saw it (g_hudScreen, the "hud screen N" log line), as every
-        // other key reads it. dev3 read it here with hud_screen_byte(), whose UI context is only set while the
-        // game's UI runs: from this thread it was always missing (-1), so every press was refused.
-        const DWORD now = GetTickCount();
-        const int screen = (int)g_hudScreen; const DWORD screenAge = now - g_hudScreenTick;
-        const bool onGame = wheel_screen(screen) && screenAge < 500;
         const char* why = h.item ? pi_why_not(h.info, h.pide) : "nothing in hand read yet";
-        PiAim aim; const bool aimOk = pi_aim_ok(&aim);
-        const char* gate = g_modOff ? "mod off" : g_menuOpen ? "menu open" : g_objWin ? "object window open" :
-                           !onGame ? "not on the game screen" : why ? "item not placeable" : nullptr;
         char k[32]; vk_name(g_cfg.keyPlaceItem, k);
-        LOG(.str("place item: key ").str(k).str(" pressed: hand item ").u(h.item).str(" slot ").x(*(uint32_t*)h.slot).c('/').u(h.slot[4])
-            .str(" (read ").u(h.tick ? now - h.tick : 0).str(" ms ago, ").i(g_piHandReads).str(" reads) ").str(why ? why : "can be placed")
-            .str("; screen ").i(screen).str(" (").u(screenAge).str(" ms ago); aim ").str(aimOk ? "ok " : "none ").str(pi_aim_src(aim)).c(' ').f((float)aim.dist, 2).str(" m status ").u(aim.status)
-            .str(" age ").u(aim.tick ? now - aim.tick : 0).str(" ms -> ").str(gate ? gate : "go"));
-        if (!gate) pi_press(aim);
+        if (g_piMode) pi_mode_off("key pressed again");
+        else {
+            const char* gate = g_modOff ? "mod off" : g_menuOpen ? "menu open" : g_objWin ? "object window open" :
+                               !onGame ? "not on the game screen" : why ? "item not placeable" : nullptr;
+            LOG(.str("place item: key ").str(k).str(" pressed: hand item ").u(h.item).str(" slot ").x(*(uint32_t*)h.slot).c('/').u(h.slot[4])
+                .str(" (read ").u(h.tick ? now - h.tick : 0).str(" ms ago, ").i(g_piHandReads).str(" reads) ").str(why ? why : "can be placed")
+                .str("; screen ").i(screen).str(" (").u(screenAge).str(" ms ago) -> ").str(gate ? gate : "place mode on"));
+            if (!gate) {
+                memcpy(g_piModeSlot, h.slot, 8); g_piModeItem = h.item;
+                g_piAim = PiAim{};                         // no marker from an earlier aim
+                InterlockedExchange(&g_piMode, 1);
+                InterlockedExchange(&g_piRmbClicks, 0);
+                if (g_wheelTid) PostThreadMessageW(g_wheelTid, WM_NULL, 0, 0);   // the mouse hook goes on now
+            }
+        }
     }
     was = down;
+    // the right mouse button (taken from the game by the mouse hook while in place mode)
+    const LONG clicks = InterlockedExchange(&g_piRmbClicks, 0);
+    if (clicks && g_piMode) {
+        PiAim aim; const bool aimOk = pi_aim_ok(&aim);
+        LOG(.str("place item: right mouse button: item ").u(g_piModeItem).str("; aim ").str(aimOk ? "ok " : "none ").str(pi_aim_src(aim)).c(' ')
+            .f((float)aim.dist, 2).str(" m status ").u(aim.status).str(" age ").u(aim.tick ? now - aim.tick : 0).str(" ms"));
+        pi_press(aim);
+    }
     // the answer
     const LONG res = InterlockedExchange(&g_piResult, 0);
     if (res == 1) { flash(T(S_PI_PLACED)); beep(MB_ICONASTERISK); }
@@ -533,13 +568,15 @@ static void pi_key_poll(bool focus) {
     }
 }
 
-// floating text hint
+// floating text hint: "[G] Place mode" with a placeable item, "[RMB] Place <name>  [G] Cancel" in place mode
 static bool pi_hud_info(Buf& b) {
     if (!pi_available() || g_cfg.keyPlaceItem <= 0) return false;
     char k[32]; vk_name(g_cfg.keyPlaceItem, k);
-    b.c('[').str(k).str("] ").str(T(S_HUD_PLACE_ITEM));
-    if (const char* n = bp_item_name(g_piHand.item)) b.str(": ").str(n);
+    if (!g_piMode) { b.c('[').str(k).str("] ").str(T(S_HUD_PLACE_MODE)); return true; }
+    b.c('[').str(T(S_KEY_MOUSE_RIGHT)).str("] ").str(T(S_HUD_PLACE));
+    if (const char* n = bp_item_name(g_piHand.item)) b.c(' ').str(n);
     if (!pi_aim_ok(nullptr)) b.str(" (").str(T(S_HUD_PLACE_ITEM_AIM)).c(')');
+    b.str("  [").str(k).str("] ").str(T(S_MENU_CANCEL));
     return true;
 }
 
@@ -653,12 +690,16 @@ static void pi_server_place(uint8_t* act, uint8_t* ctx) {
         memset(g_piTx, 0, sizeof g_piTx);
         g_piTxInit(g_piTx);
         g_piTxBegin(g_piTx, info);
+        // dev5: 411330 takes the player (the owner of the inventories), not an inventory: it looks the
+        // entity up in the tx's inventory-list component (tx+0x18 = ctx+0x160) and answers 0x16 when the
+        // entity has none. dev4 passed the hotbar slot's container 0x2fc6 -> status 22 every time. The
+        // game's own calls pass 9bf9e0(sys) (2252a0 -> 411360) or tx+0xe0 = info+0xc8 (PayCost 3f89e0).
         alignas(16) uint8_t out[0x10] = {};
-        const uint32_t inv = *(uint32_t*)act;
-        g_piRemove(out, g_piTx, inv, item, 1);
+        const uint32_t owner = player ? player : *(uint32_t*)(g_piTx + 0xe0);
+        g_piRemove(out, g_piTx, owner, item, 1);
         const bool took = out[0] == 0 && *(uint32_t*)(out + 8) == 0;
-        LOG(.str("place item: take item ").u(item).str(" x1 from inventory ").x(inv).str(" of player ").x(player)
-            .str(": status ").u(out[0]).str(", left ").u(*(uint32_t*)(out + 8)).str(took ? " (ok)" : " (failed)"));
+        LOG(.str("place item: take item ").u(item).str(" x1 from the inventories of player ").x(owner).str(" (slot ").x(*(uint32_t*)act).c('/').u(act[4])
+            .str("): status ").u(out[0]).str(", not taken ").u(*(uint32_t*)(out + 8)).str(took ? " (ok)" : " (failed)"));
         uint32_t ent = 0;
         if (took) {
             alignas(16) uint8_t xf[0x38] = {};

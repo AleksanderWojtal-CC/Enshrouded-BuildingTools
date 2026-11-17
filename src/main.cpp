@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.0-dev4"
+#define MOD_VERSION "0.35.0-dev5"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -277,8 +277,8 @@ static void write_full_ini(const Config& c) {
      .t("FillRoof=").i(c.keyFillRoof).t("\r\nFillRound=").i(c.keyFillRound).t("\r\nFillDiagonal=").i(c.keyFillDiag).t("\r\n")
      .t("; Area corners: two -> base + height -> exact (one click, then the sizes in a window)\r\nToggleExact=").i(c.keyExact).t("\r\n")
      .t("; Undo with an object in hand (the game reads its own undo key only with the hammer)\r\nObjectUndo=").i(c.keyObjUndo).t("\r\n")
-     .t("; Put one of the selected hotbar item (a material, food...) down where you aim (71 = G, 0 = off;\r\n")
-     .t(";     test feature, own world only); the game's pick-up (E) takes it back\r\nPlaceItem=").i(c.keyPlaceItem).t("\r\n")
+     .t("; Place mode for the selected hotbar item (a material, food...): the right mouse button puts one down\r\n")
+     .t(";     where you aim (71 = G, 0 = off; test feature, own world only); the game's pick-up (E) takes it back\r\nPlaceItem=").i(c.keyPlaceItem).t("\r\n")
      .t("ToggleCreative=").i(c.keyCreative).t("\r\n")
      .t("PrefabMode=").i(c.keyPrefab).t("\r\nAreaMode=").i(c.keyAreaOn).t("\r\n")
      .t("ReplaceOn=").i(c.keyReplaceOn).t("\r\nReplaceOff=").i(c.keyReplaceOff).t("\r\n")
@@ -4599,6 +4599,10 @@ static void radial_move(float dx, float dy) {
     if (best >= 0 && best != g_radialSel) { g_radialSel = best; game_sound(SND_WHEEL_MOVE); }
 }
 
+// Place item (placeitems.h): in place mode the right mouse button places the item and the game does not see it
+static volatile LONG g_piRmbClicks = 0;
+static volatile LONG g_piMode = 0;              // 1 = place mode on
+static bool pi_rmb_block_now();
 static LRESULT CALLBACK wheel_proc(int code, WPARAM w, LPARAM l) {
     if (code == HC_ACTION && g_radialOpen && game_focused()) {
         const MSLLHOOKSTRUCT* m = (const MSLLHOOKSTRUCT*)l;
@@ -4616,6 +4620,11 @@ static LRESULT CALLBACK wheel_proc(int code, WPARAM w, LPARAM l) {
         case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: return 1;
         }
         // middle and side buttons pass: one of them may be the wheel's own key
+    }
+    if (code == HC_ACTION && (w == WM_RBUTTONDOWN || w == WM_RBUTTONUP)) {
+        static bool piDown = false;                  // a press taken here: its release is taken too
+        if (w == WM_RBUTTONDOWN && game_focused() && pi_rmb_block_now()) { piDown = true; InterlockedIncrement(&g_piRmbClicks); return 1; }
+        if (w == WM_RBUTTONUP && piDown) { piDown = false; return 1; }
     }
     if (code == HC_ACTION && w == WM_MOUSEWHEEL && g_active && g_hover && game_focused() &&
         key_down(g_cfg.wheelKey)) {
@@ -4635,7 +4644,7 @@ static DWORD WINAPI wheel_thread(void*) {
     g_wheelTid = GetCurrentThreadId();
     HHOOK h = nullptr;
     for (;;) {
-        bool want = g_active && game_focused() && ((g_hover && g_cfg.wheelKey > 0) || g_radialOpen);
+        bool want = g_active && game_focused() && ((g_hover && g_cfg.wheelKey > 0) || g_radialOpen || g_piMode);
         if (want && !h) {
             h = SetWindowsHookExW(WH_MOUSE_LL, wheel_proc, GetModuleHandleW(nullptr), 0);
             LOG(.str("mouse hook ").str(h ? "on" : "failed"));

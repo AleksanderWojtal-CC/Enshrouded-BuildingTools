@@ -126,6 +126,7 @@ key.number = tasto {0}
 key.mouse_middle = Tasto centrale del mouse
 key.mouse4 = Mouse 4
 key.mouse5 = Mouse 5
+key.mouse_right = Tasto destro
 
 # Building Tools menu
 menu.title = Building Tools
@@ -300,8 +301,9 @@ obj.key_mode = Piazzamento oggetti: modalità successiva (singolo, linea, curva,
 obj.key_menu = Piazzamento oggetti: finestra impostazioni
 obj.key_undo = Piazzamento oggetti: annulla (oggetto in mano)
 obj.tool = Linee di oggetti
-obj.key_place_item = Posa un'unità dell'oggetto scelto nella barra rapida dove miri
-obj.hud_place_item = Posa oggetto
+obj.key_place_item = Modalità posa per l'oggetto scelto nella barra rapida (il tasto destro ne posa uno)
+obj.hud_place_mode = Modalità posa
+obj.hud_place = Posa
 obj.place_item_done = Oggetto posato: la raccolta del gioco (E) lo riprende
 obj.place_item_remote = Posare oggetti funziona per ora solo nel tuo mondo (giocatore singolo o host)
 obj.place_item_failed = Impossibile posare l'oggetto (non è stato tolto nulla)

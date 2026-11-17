@@ -126,6 +126,7 @@ key.number = 按键 {0}
 key.mouse_middle = 鼠标中键
 key.mouse4 = 鼠标 4
 key.mouse5 = 鼠标 5
+key.mouse_right = 右键
 
 # Building Tools menu
 menu.title = Building Tools
@@ -300,8 +301,9 @@ obj.key_mode = 物体放置：下一模式（单个、直线、曲线、圆、�
 obj.key_menu = 物体放置：设置窗口
 obj.key_undo = 物体放置：撤销（手持物体）
 obj.tool = 物体线
-obj.key_place_item = 把快捷栏中选中的物品放一个到准星所指之处
-obj.hud_place_item = 放置物品
+obj.key_place_item = 快捷栏选中物品的放置模式（鼠标右键放置一个）
+obj.hud_place_mode = 放置模式
+obj.hud_place = 放置
 obj.place_item_done = 物品已放置：用游戏的拾取（E）即可取回
 obj.place_item_remote = 放置物品目前只能在你自己的世界中使用（单人或主机）
 obj.place_item_failed = 无法放置该物品（未扣除任何物品）

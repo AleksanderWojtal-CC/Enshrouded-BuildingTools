@@ -126,6 +126,7 @@ key.number = tuş {0}
 key.mouse_middle = Orta fare tuşu
 key.mouse4 = Fare 4
 key.mouse5 = Fare 5
+key.mouse_right = Sağ tık
 
 # Building Tools menu
 menu.title = Building Tools
@@ -300,8 +301,9 @@ obj.key_mode = Nesne yerleştirme: sonraki mod (tekli, çizgi, eğri, daire, kem
 obj.key_menu = Nesne yerleştirme: ayarlar penceresi
 obj.key_undo = Nesne yerleştirme: geri al (nesne elde)
 obj.tool = Nesne çizgileri
-obj.key_place_item = Hızlı çubukta seçili eşyadan birini nişan aldığın yere koy
-obj.hud_place_item = Eşyayı koy
+obj.key_place_item = Hızlı çubukta seçili eşya için koyma modu (sağ fare tuşu bir tane koyar)
+obj.hud_place_mode = Koyma modu
+obj.hud_place = Koy
 obj.place_item_done = Eşya kondu: oyunun toplama tuşu (E) onu geri alır
 obj.place_item_remote = Eşya koymak şimdilik yalnızca kendi dünyanda çalışır (tek oyunculu veya sunucu)
 obj.place_item_failed = Eşya konamadı (hiçbir şey alınmadı)

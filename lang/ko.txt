@@ -126,6 +126,7 @@ key.number = 키 {0}
 key.mouse_middle = 마우스 가운데 버튼
 key.mouse4 = 마우스 4
 key.mouse5 = 마우스 5
+key.mouse_right = 우클릭
 
 # Building Tools menu
 menu.title = Building Tools
@@ -300,8 +301,9 @@ obj.key_mode = 오브젝트 배치: 다음 모드 (단일, 직선, 곡선, 원, 
 obj.key_menu = 오브젝트 배치: 설정 창
 obj.key_undo = 오브젝트 배치: 실행 취소 (오브젝트를 손에 들고)
 obj.tool = 오브젝트 라인
-obj.key_place_item = 단축바에서 선택한 아이템 하나를 조준한 곳에 놓기
-obj.hud_place_item = 아이템 놓기
+obj.key_place_item = 단축바에서 선택한 아이템의 놓기 모드 (마우스 오른쪽 버튼으로 하나 놓기)
+obj.hud_place_mode = 놓기 모드
+obj.hud_place = 놓기
 obj.place_item_done = 아이템을 놓았습니다: 게임의 줍기(E)로 되찾을 수 있습니다
 obj.place_item_remote = 아이템 놓기는 지금은 자신의 월드(싱글 또는 호스트)에서만 됩니다
 obj.place_item_failed = 아이템을 놓을 수 없습니다(아무것도 가져가지 않았습니다)

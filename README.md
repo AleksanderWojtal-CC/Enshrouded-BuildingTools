@@ -75,8 +75,10 @@ A mod for **Enshrouded 1.0, Patch #1, Hotfix #4 and Hotfix #5** (single player a
   placement and on a server you join; with Overlap objects a nudge can push an object into
   another. In Object lines the rotation goes on every object and the nudge moves the line.
 - **Place items** (test, 0.35.0-dev): with a simple item selected in the hotbar (material,
-  resource, food, consumable) G puts one of it down where you aim, as the game's own item
-  pickup with its model; the game's pick-up (E) takes it back. Not for weapons, armour,
+  resource, food, consumable) G turns on place mode for that item (a marker shows the spot)
+  and the right mouse button puts one of it down there, as the game's own item pickup with
+  its model; the game's pick-up (E) takes it back. G again, another hotbar item or a menu
+  turns place mode off. Not for weapons, armour,
   tools, building materials, placeable objects or items with their own data. Own world
   (single player or hosting) only for now. `[Keys] PlaceItem`.
 - **Tools wheel** (hold Caps Lock): a blurred wheel drawn with the game's own wheel;

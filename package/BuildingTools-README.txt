@@ -261,11 +261,13 @@ Exact rotation and nudge (an object in hand; by FreyaFreed, #59)
 
 Place items (test, 0.35.0-dev; your own world: single player or hosting)
   Select a simple item in the hotbar (a material, resource, food or other
-  consumable) and the text under the crosshair shows "[G] Place item". G puts ONE
-  of it down where you aim: a small marker shows the spot on the ground or surface
-  under the crosshair (within about 12 m of the camera; with nothing there the text
-  says "aim at the ground" and G places nothing)
-  as the game's own item lying on the ground, with its own model; the game's
+  consumable) and the text under the crosshair shows "[G] Place mode". G turns
+  place mode on for that item: a small marker shows the spot on the ground or
+  surface under the crosshair (within about 12 m of the camera; with nothing there
+  the text says "aim at the ground") and the right mouse button puts ONE of it down
+  there (the game does not see that click). G again, another hotbar item (mouse
+  wheel or number key), a menu or another screen turns place mode off. It is put
+  down as the game's own item lying on the ground, with its own model; the game's
   pick-up (E) takes it back into the inventory. The item is taken through the
   game's own inventory code and only once the item is in the world. Not for
   weapons, armour, tools, building materials, objects you place with the hammer

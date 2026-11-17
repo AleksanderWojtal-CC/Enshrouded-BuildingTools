@@ -1572,3 +1572,38 @@ only; untested in game at the time of writing.
   "template", "take item ... status", "spawn at", "spawn result entity", "placed" or
   "rolled back"; the client flashes the result.
 
+
+### 0.35.0-dev5: take status 22, place mode with the right mouse button
+
+- **dev4 test** (Aleksander, 2026-11-17): marker and aim fine (voxel ray about 5 m), every
+  press reached the server (`server got request 1`) and failed at the take: `take item
+  1496290527 x1 from inventory 0x2fc6 of player 0x1: status 22, left 0 (failed)`, rolled
+  back, nothing taken. Same for another item in slot 7.
+- **Status 22 = 0x16**: 411360 (behind 411330) first looks the entity up with 9b2b50(entity
+  storage 9bfb80([[tx]]), component type tx+0x18, entity) and writes 0x16 at 41160f when
+  that lookup returns null. tx+0x18 is info+0x28 (419140), which the Trash-style info takes
+  from ctx+0x160: the component that lists an owner's inventories, which the player entity
+  has and an inventory container (the hotbar slot's slotId.entityId 0x2fc6) does not. "left
+  0" is just the zeroed out+8 of that early exit. So the argument is the inventories' OWNER,
+  not an inventory: the game's own calls pass the current entity 9bf9e0(sys) (2252a0 ->
+  411360 in the crafting/build path) or tx+0xe0 = info+0xc8 (PayCost 3f89e0 at 3f8a5c).
+  With it, 411360 resolves the inventory itself (e9da00 with the default filter at
+  [rip+0x152d100], else every inventory of the owner from e882d0, 8 tries each, 411640
+  removes) and out+8 is the count it could NOT take (0 = all taken).
+- **dev5 take**: 411330(out, tx, player, item, 1), the player being 9bf9e0([ctx]) as in the
+  tx info (fallback tx+0xe0). It takes one of that item from the player's inventories (not
+  necessarily the selected hotbar slot when the backpack holds the same item: same item id,
+  same result for the player). Still inside the transaction: applied only when the pickup
+  entity was spawned, else rolled back.
+- **Right mouse button**: the game reads only mouse movement from raw input (fa37b0 type 0:
+  lLastX/lLastY unless MOUSE_MOVE_ABSOLUTE; type 1 keyboard -> fa3550; type 2 HID), and the
+  exe imports no GetAsyncKeyState / GetKeyState (SetCapture, RegisterRawInputDevices only),
+  so its mouse buttons come from window messages. dev5 takes WM_RBUTTONDOWN (and the matching
+  WM_RBUTTONUP) in the mod's existing low-level mouse hook (main.cpp wheel_proc, installed
+  while place mode is on) while place mode is on, the game has focus and the HUD screen is up.
+- **Place mode** (Aleksander's UX): off by default; with a placeable item in hand the text
+  shows only "[G] Place mode". G turns it on for that hand item and slot (marker, aim ray,
+  "[RMB] Place <name>  [G] Cancel"); RMB places one; it goes off on G, when the main hand
+  instance read (3853c0 at 2b443f, every frame) shows another item or slot, with a menu, the
+  object window, the mod off or a non-HUD screen. The aim ray and the marker run only in
+  place mode.

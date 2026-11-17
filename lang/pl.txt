@@ -126,6 +126,7 @@ key.number = klawisz {0}
 key.mouse_middle = Środkowy przycisk myszy
 key.mouse4 = Mysz 4
 key.mouse5 = Mysz 5
+key.mouse_right = PPM
 
 # Building Tools menu
 menu.title = Building Tools
@@ -300,8 +301,9 @@ obj.key_mode = Stawianie obiektów: następny tryb (pojedynczo, linia, krzywa, o
 obj.key_menu = Stawianie obiektów: okno ustawień
 obj.key_undo = Stawianie obiektów: cofnij (obiekt w ręce)
 obj.tool = Linie obiektów
-obj.key_place_item = Połóż jeden wybrany przedmiot z paska szybkiego dostępu tam, gdzie celujesz
-obj.hud_place_item = Połóż przedmiot
+obj.key_place_item = Tryb kładzenia dla wybranego przedmiotu z paska (prawy przycisk myszy kładzie jeden)
+obj.hud_place_mode = Tryb kładzenia
+obj.hud_place = Połóż
 obj.place_item_done = Przedmiot położony: podniesiesz go z powrotem klawiszem gry (E)
 obj.place_item_remote = Kładzenie przedmiotów działa na razie tylko w twoim własnym świecie (gra solo lub hostowanie)
 obj.place_item_failed = Nie udało się położyć przedmiotu (nic nie zostało zabrane)

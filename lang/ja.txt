@@ -126,6 +126,7 @@ key.number = キー {0}
 key.mouse_middle = マウス中ボタン
 key.mouse4 = マウス 4
 key.mouse5 = マウス 5
+key.mouse_right = 右クリック
 
 # Building Tools menu
 menu.title = Building Tools
@@ -300,8 +301,9 @@ obj.key_mode = オブジェクト配置：次のモード（単体、直線、�
 obj.key_menu = オブジェクト配置：設定ウィンドウ
 obj.key_undo = オブジェクト配置：元に戻す（オブジェクトを手に持って）
 obj.tool = オブジェクトライン
-obj.key_place_item = ホットバーで選択中のアイテムを1つ、狙った場所に置く
-obj.hud_place_item = アイテムを置く
+obj.key_place_item = ホットバーで選択中のアイテムの設置モード（右クリックで1つ置く）
+obj.hud_place_mode = 設置モード
+obj.hud_place = 置く
 obj.place_item_done = アイテムを置きました：ゲームの拾う操作（E）で戻せます
 obj.place_item_remote = アイテムを置く機能は今のところ自分のワールド（シングルまたはホスト）でのみ使えます
 obj.place_item_failed = アイテムを置けませんでした（何も取られていません）

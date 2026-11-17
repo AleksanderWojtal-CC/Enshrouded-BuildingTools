@@ -121,6 +121,7 @@
     X(S_KEY_MOUSE_MIDDLE, "key.mouse_middle", "Middle mouse") \
     X(S_KEY_MOUSE4, "key.mouse4", "Mouse 4") \
     X(S_KEY_MOUSE5, "key.mouse5", "Mouse 5") \
+    X(S_KEY_MOUSE_RIGHT, "key.mouse_right", "RMB") \
     /* menu */ \
     X(S_MENU_TITLE, "menu.title", "Building Tools") \
     X(S_MENU_KEYS, "menu.keys", "Keys") \
@@ -290,8 +291,9 @@
     X(S_ACT_OBJ_MENU, "obj.key_menu", "Object placement: settings window") \
     X(S_ACT_OBJ_UNDO, "obj.key_undo", "Object placement: undo (object in hand)") \
     X(S_OPT_TOOL_OBJECTS, "obj.tool", "Object lines") \
-    X(S_ACT_PLACE_ITEM, "obj.key_place_item", "Place one of the selected hotbar item where you aim") \
-    X(S_HUD_PLACE_ITEM, "obj.hud_place_item", "Place item") \
+    X(S_ACT_PLACE_ITEM, "obj.key_place_item", "Place mode for the selected hotbar item (the right mouse button places one)") \
+    X(S_HUD_PLACE_MODE, "obj.hud_place_mode", "Place mode") \
+    X(S_HUD_PLACE, "obj.hud_place", "Place") \
     X(S_PI_PLACED, "obj.place_item_done", "Item placed: the game's pick-up (E) takes it back") \
     X(S_PI_REMOTE, "obj.place_item_remote", "Placing items works only in your own world (single player or hosting) for now") \
     X(S_PI_FAILED, "obj.place_item_failed", "The item could not be placed (nothing was taken)") \

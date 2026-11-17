@@ -126,6 +126,7 @@ key.number = клавиша {0}
 key.mouse_middle = Средняя кнопка мыши
 key.mouse4 = Мышь 4
 key.mouse5 = Мышь 5
+key.mouse_right = ПКМ
 
 # Building Tools menu
 menu.title = Building Tools
@@ -300,8 +301,9 @@ obj.key_mode = Расстановка объектов: следующий ре�
 obj.key_menu = Расстановка объектов: окно настроек
 obj.key_undo = Расстановка объектов: отмена (объект в руке)
 obj.tool = Линии объектов
-obj.key_place_item = Положить один выбранный предмет с панели быстрого доступа туда, куда вы целитесь
-obj.hud_place_item = Положить предмет
+obj.key_place_item = Режим укладки для выбранного предмета с панели (правая кнопка мыши кладёт один)
+obj.hud_place_mode = Режим укладки
+obj.hud_place = Положить
 obj.place_item_done = Предмет положен: подбор игры (E) вернёт его
 obj.place_item_remote = Класть предметы пока можно только в своём мире (одиночная игра или хост)
 obj.place_item_failed = Не удалось положить предмет (ничего не забрано)
