@@ -308,6 +308,8 @@ obj.place_item_failed = Nie udało się położyć przedmiotu (nic nie zostało 
 obj.place_item_no_template = Jeszcze niegotowe: przejdź raz obok przedmiotu leżącego w ruinach i spróbuj ponownie
 obj.place_item_no_answer = Świat nie odpowiedział: kładzenie przedmiotów działa tylko w twoim własnym świecie
 obj.place_item_unavailable = Kładzenie przedmiotów nie jest dostępne w tej wersji gry
+obj.place_item_no_surface = Nie ma na czym położyć: celuj w ziemię lub powierzchnię w pobliżu
+obj.hud_place_item_aim = celuj w ziemię
 
 # Blueprints
 bp.tool = Schematy

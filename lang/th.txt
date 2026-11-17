@@ -308,6 +308,8 @@ obj.place_item_failed = วางไอเทมไม่ได้ (ไม่ม
 obj.place_item_no_template = ยังไม่พร้อม: เดินผ่านไอเทมที่วางอยู่ในซากปรักหักพังสักครั้ง แล้วลองอีกครั้ง
 obj.place_item_no_answer = โลกไม่ตอบสนอง: การวางไอเทมใช้ได้เฉพาะในโลกของคุณเอง
 obj.place_item_unavailable = การวางไอเทมใช้ไม่ได้กับเกมเวอร์ชันนี้
+obj.place_item_no_surface = ไม่มีที่ให้วาง: เล็งไปที่พื้นหรือพื้นผิวใกล้ ๆ
+obj.hud_place_item_aim = เล็งที่พื้น
 
 # Blueprints
 bp.tool = พิมพ์เขียว

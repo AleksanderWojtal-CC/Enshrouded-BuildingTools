@@ -308,6 +308,8 @@ obj.place_item_failed = 아이템을 놓을 수 없습니다(아무것도 가져
 obj.place_item_no_template = 아직 준비되지 않았습니다: 유적에 떨어진 아이템 옆을 한 번 지나간 뒤 다시 시도하세요
 obj.place_item_no_answer = 월드가 응답하지 않았습니다: 아이템 놓기는 자신의 월드에서만 됩니다
 obj.place_item_unavailable = 이 게임 버전에서는 아이템 놓기를 사용할 수 없습니다
+obj.place_item_no_surface = 놓을 곳이 없습니다: 땅이나 가까운 표면을 조준하세요
+obj.hud_place_item_aim = 땅을 조준
 
 # Blueprints
 bp.tool = 설계도

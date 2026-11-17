@@ -262,7 +262,9 @@ Exact rotation and nudge (an object in hand; by FreyaFreed, #59)
 Place items (test, 0.35.0-dev; your own world: single player or hosting)
   Select a simple item in the hotbar (a material, resource, food or other
   consumable) and the text under the crosshair shows "[G] Place item". G puts ONE
-  of it down where you aim (the surface under the crosshair, or in front of you)
+  of it down where you aim: a small marker shows the spot on the ground or surface
+  under the crosshair (within about 12 m of the camera; with nothing there the text
+  says "aim at the ground" and G places nothing)
   as the game's own item lying on the ground, with its own model; the game's
   pick-up (E) takes it back into the inventory. The item is taken through the
   game's own inventory code and only once the item is in the world. Not for

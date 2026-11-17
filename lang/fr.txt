@@ -308,6 +308,8 @@ obj.place_item_failed = L'objet n'a pas pu être posé (rien n'a été retiré)
 obj.place_item_no_template = Pas encore prêt : passez une fois près d'un objet posé dans une ruine, puis réessayez
 obj.place_item_no_answer = Le monde n'a pas répondu : poser des objets ne fonctionne que dans votre propre monde
 obj.place_item_unavailable = Poser des objets n'est pas disponible avec cette version du jeu
+obj.place_item_no_surface = Rien pour le poser : visez le sol ou une surface proche
+obj.hud_place_item_aim = visez le sol
 
 # Blueprints
 bp.tool = Plans

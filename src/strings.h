@@ -298,6 +298,8 @@
     X(S_PI_NO_TEMPLATE, "obj.place_item_no_template", "Not ready yet: walk past an item lying in a ruin once, then try again") \
     X(S_PI_NO_ANSWER, "obj.place_item_no_answer", "The world did not answer: placing items works only in your own world") \
     X(S_PI_UNAVAILABLE, "obj.place_item_unavailable", "Placing items is not available with this game version") \
+    X(S_PI_NO_SURFACE, "obj.place_item_no_surface", "Nothing to put it on: aim at the ground or a surface nearby") \
+    X(S_HUD_PLACE_ITEM_AIM, "obj.hud_place_item_aim", "aim at the ground") \
     /* blueprints */ \
     X(S_OPT_TOOL_BP, "bp.tool", "Blueprints") \
     X(S_ACT_BP, "bp.key", "Blueprint mode on / off") \

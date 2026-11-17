@@ -308,6 +308,8 @@ obj.place_item_failed = Не удалось положить предмет (н�
 obj.place_item_no_template = Ещё не готово: пройдите один раз мимо предмета, лежащего в руинах, и попробуйте снова
 obj.place_item_no_answer = Мир не ответил: класть предметы можно только в своём мире
 obj.place_item_unavailable = Класть предметы нельзя в этой версии игры
+obj.place_item_no_surface = Некуда положить: целитесь в землю или в поверхность рядом
+obj.hud_place_item_aim = целитесь в землю
 
 # Blueprints
 bp.tool = Чертежи

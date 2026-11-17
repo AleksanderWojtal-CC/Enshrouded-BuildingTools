@@ -308,6 +308,8 @@ obj.place_item_failed = No se pudo colocar el objeto (no se quitó nada)
 obj.place_item_no_template = Aún no está listo: pasa una vez junto a un objeto tirado en una ruina y vuelve a intentarlo
 obj.place_item_no_answer = El mundo no respondió: colocar objetos solo funciona en tu propio mundo
 obj.place_item_unavailable = Colocar objetos no está disponible con esta versión del juego
+obj.place_item_no_surface = No hay dónde colocarlo: apunta al suelo o a una superficie cercana
+obj.hud_place_item_aim = apunta al suelo
 
 # Blueprints
 bp.tool = Planos

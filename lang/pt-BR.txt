@@ -308,6 +308,8 @@ obj.place_item_failed = Não foi possível colocar o item (nada foi retirado)
 obj.place_item_no_template = Ainda não está pronto: passe uma vez perto de um item caído em uma ruína e tente de novo
 obj.place_item_no_answer = O mundo não respondeu: colocar itens só funciona no seu próprio mundo
 obj.place_item_unavailable = Colocar itens não está disponível nesta versão do jogo
+obj.place_item_no_surface = Nada onde colocar: mire no chão ou em uma superfície próxima
+obj.hud_place_item_aim = mire no chão
 
 # Blueprints
 bp.tool = Plantas

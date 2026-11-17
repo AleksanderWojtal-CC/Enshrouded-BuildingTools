@@ -308,6 +308,8 @@ obj.place_item_failed = 无法放置该物品（未扣除任何物品）
 obj.place_item_no_template = 尚未就绪：先从遗迹中地上的物品旁走过一次，然后再试
 obj.place_item_no_answer = 世界没有响应：放置物品只能在你自己的世界中使用
 obj.place_item_unavailable = 此游戏版本无法使用放置物品
+obj.place_item_no_surface = 没有可放置的地方：请瞄准地面或附近的表面
+obj.hud_place_item_aim = 瞄准地面
 
 # Blueprints
 bp.tool = 蓝图

@@ -308,6 +308,8 @@ obj.place_item_failed = Eşya konamadı (hiçbir şey alınmadı)
 obj.place_item_no_template = Henüz hazır değil: bir harabede yerde duran bir eşyanın yanından bir kez geç, sonra tekrar dene
 obj.place_item_no_answer = Dünya yanıt vermedi: eşya koymak yalnızca kendi dünyanda çalışır
 obj.place_item_unavailable = Eşya koymak bu oyun sürümünde kullanılamıyor
+obj.place_item_no_surface = Koyacak yer yok: yere veya yakındaki bir yüzeye nişan al
+obj.hud_place_item_aim = yere nişan al
 
 # Blueprints
 bp.tool = Planlar

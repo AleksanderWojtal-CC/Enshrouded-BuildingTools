@@ -308,6 +308,8 @@ obj.place_item_failed = Der Gegenstand konnte nicht abgelegt werden (nichts wurd
 obj.place_item_no_template = Noch nicht bereit: Geh einmal an einem Gegenstand vorbei, der in einer Ruine liegt, und versuch es erneut
 obj.place_item_no_answer = Die Welt hat nicht geantwortet: Gegenstände ablegen geht nur in deiner eigenen Welt
 obj.place_item_unavailable = Gegenstände ablegen ist mit dieser Spielversion nicht verfügbar
+obj.place_item_no_surface = Nichts zum Ablegen: Ziele auf den Boden oder eine Fläche in der Nähe
+obj.hud_place_item_aim = auf den Boden zielen
 
 # Blueprints
 bp.tool = Baupläne

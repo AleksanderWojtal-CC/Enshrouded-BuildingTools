@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.0-dev2"
+#define MOD_VERSION "0.35.0-dev3"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -1309,11 +1309,11 @@ static uint8_t* g_cxClientRet = nullptr;          // return address of client_cu
 static bool prop_now();
 static bool prop_item(const uint8_t* it);
 static void obj_ghost(const uint8_t* out, const uint8_t* q);
-static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, const uint8_t* sys);   // placeitems.h
+static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, uint8_t* sys, const uint8_t* ray);   // placeitems.h
 static uint8_t* cursor_xf_hook(uint8_t* out, uint8_t* sys, uint8_t* q, uint8_t* ray) {
     PROF(PF_CXF);
     uint8_t* r = PROF_CALL(PF_CXF_G, g_cxOrig(out, sys, q, ray));
-    if (out && q && g_cxClientRet && (uint8_t*)__builtin_return_address(0) == g_cxClientRet) { obj_ghost(out, q); pi_cursor_seen(out, q, sys); }
+    if (out && q && g_cxClientRet && (uint8_t*)__builtin_return_address(0) == g_cxClientRet) { obj_ghost(out, q); if (q[3] != 4) pi_cursor_seen(out, q, sys, ray); }
     if (out && sys && q && q[3] != 4 && prop_now() && g_cxClientRet && (uint8_t*)__builtin_return_address(0) == g_cxClientRet) {
         // an object in hand: the camera for the drawn path (the building cursor is not running)
         const DWORD now = GetTickCount();
@@ -6499,6 +6499,7 @@ static DWORD WINAPI input_thread(void*) {
             if (g_modOff) { for (bool& p : prev) p = false; continue; }
         }
         exact_fire(focus);
+        pi_key_poll(focus);                      // Place item (placeitems.h): the key, the server's answer
         preview_diag();
         if (g_bindWaiting < 0) radial_keys(focus);
         {   // in-game menu

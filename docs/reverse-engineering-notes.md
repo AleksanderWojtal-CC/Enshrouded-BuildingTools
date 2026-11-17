@@ -1484,3 +1484,37 @@ only; untested in game at the time of writing.
 - Open questions for the test: does the encoded input carry the item action in single player,
   does 411330 take from the hotbar inventory, is the pickup static or does it fall, is it saved,
   does a joined player see it, and does E give exactly one back.
+
+### 0.35.0-dev3: the silent G key, the template file, the aim marker
+
+- **dev2 test** (Aleksander, 2026-11-17, log bt-pipeline/test-logs/place-items-dev2): the hint
+  showed the right item, G did nothing and logged nothing; pickup template 0 = 9d5c5ac1...
+  was seen but BuildingTools-PlaceItems.ini was never written.
+- **Why G was silent**: dev2 polled the key inside the hand-item hook (e94470 call in
+  client_cycle_inventory_stock 2b4390) and only when the hand read was under 500 ms old.
+  Most likely that ECS system does not run every frame (dev2 logged its reads only on a
+  change, so the log cannot prove it; dev3 logs the read count on every press): the item
+  was then "unknown" a moment after switching and the press fell through `pi_available()`
+  (or the focus/screen gate) without a log line. dev3: the hand item stays known after its last
+  read (the server still checks the slot holds it), and the key is polled in the mod's
+  input thread (15 ms, like every other key). Every press logs one line: hand item, age of
+  the read and read count, why not placeable, HUD screen, aim, and the gate result.
+- **Template file**: dev2 wrote it only when placing. dev3 saves it from the input thread
+  as soon as an item pickup's template is seen (the spawn has a PickupItem component;
+  templates 1/2 in the dev2 log had only CurrentTransform + 0x7a10128f and are not item
+  pickups, now ignored) and the item registry is known; an item's own override template
+  (+0x28) is skipped. Logged "pickup template ... saved to BuildingTools-PlaceItems.ini".
+- **Aim ray**: client_cursor (294620) calls 28caa0(ray, sys, query) at 295608 every frame
+  and passes the result as the 4th argument of the cursor transform 2905c0 (cursor_xf_hook).
+  Layout read from 28caa0's stores and 292340's reads: +0 u8 status (0 = hit, 0x15 =
+  degenerate camera), +4 u32, **+8 float hit[3] in world metres** (292340 non-mode-5 path:
+  pos = hit * 2^32 + 0.5), **+0x14 float normal[3]**, more up to +0x6c. The cursor
+  transform itself only fills its output for query modes 1..5 (2905c0 switch at 290714);
+  a material or food has no cursor config, so its output stays invalid and the game draws
+  no crosshair, but the ray is still cast. dev3 takes the ray hit (5 cm off the surface
+  along the normal) when status is 0 and it lies within 12 m of the camera; else the key
+  refuses (no more placing in the air in front of the camera). The first 4 rays with a
+  placeable item in hand are logged with their raw bytes to confirm the layout.
+- **Marker**: the object path drawer (vkdraw.h path_mvp, path.vert markers) draws one
+  marker at that spot when no object path is live (set_item_mark); the camera ring gets
+  the cursor camera as with an object in hand.

@@ -308,6 +308,8 @@ obj.place_item_failed = アイテムを置けませんでした（何も取ら�
 obj.place_item_no_template = まだ準備できていません：遺跡に落ちているアイテムの近くを一度通ってから、もう一度試してください
 obj.place_item_no_answer = ワールドから応答がありません：アイテムを置く機能は自分のワールドでのみ使えます
 obj.place_item_unavailable = このゲームバージョンではアイテムを置く機能は使えません
+obj.place_item_no_surface = 置く場所がありません：地面か近くの面を狙ってください
+obj.hud_place_item_aim = 地面を狙う
 
 # Blueprints
 bp.tool = 設計図

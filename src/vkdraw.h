@@ -586,21 +586,44 @@ static void set_draw_path(const int64_t (*pts)[3], int n, const int64_t (*marks)
     InterlockedIncrement(&g_dpSeq);
     DWORD t = GetTickCount(); g_dpTick = t ? t : 1;
 }
+// Place item (placeitems.h): one marker where the item in hand will land (no path), when no
+// object placement path is drawn.
+static volatile LONG g_pmSeq = 0;
+static int64_t g_pmPos[3];
+static volatile DWORD g_pmTick = 0;
+static void set_item_mark(const int64_t* p) {
+    InterlockedIncrement(&g_pmSeq);
+    memcpy(g_pmPos, p, 24);
+    InterlockedIncrement(&g_pmSeq);
+    DWORD t = GetTickCount(); g_pmTick = t ? t : 1;
+}
 // View-projection of camera relative metres (column major) and the path as camera relative floats.
 static bool path_mvp(VkPush& P, float aspect, float* outPts, uint32_t* nPath, uint32_t* nMark) {
     DWORD t = g_dpTick;
-    if (!t || GetTickCount() - t > 300) return false;
+    const bool dp = t && GetTickCount() - t <= 300;
+    const DWORD tm = g_pmTick;
+    const bool pm = !dp && tm && GetTickCount() - tm <= 300;
+    if (!dp && !pm) return false;
     if (GetTickCount() - g_camSysTick > 300 && !g_objWin) return false;
     int64_t cam[3]; float q[4];
     if (!frame_cam(cam, q)) return false;
+    if (pm) {
+        LONG s0 = g_pmSeq;
+        if (s0 & 1) return false;
+        const double inv = 1.0 / 4294967296.0;
+        for (int a = 0; a < 3; a++) outPts[a] = (float)((double)(g_pmPos[a] - cam[a]) * inv);
+        if (g_pmSeq != s0) return false;
+    }
     LONG a0 = g_dpSeq;
-    if (a0 & 1) return false;
-    LONG n = g_dpN, m = g_dpM;
+    if (!pm && (a0 & 1)) return false;
+    LONG n = pm ? 0 : g_dpN, m = pm ? 1 : g_dpM;
     if (n > (LONG)kPathMax || m > (LONG)kMarkMax) return false;
     const double inv = 1.0 / 4294967296.0;
-    for (LONG i = 0; i < n; i++) for (int a = 0; a < 3; a++) outPts[3 * i + a] = (float)((double)(g_dpPts[i][a] - cam[a]) * inv);
-    for (LONG i = 0; i < m; i++) for (int a = 0; a < 3; a++) outPts[3 * (n + i) + a] = (float)((double)(g_dpMarks[i][a] - cam[a]) * inv);
-    if (g_dpSeq != a0) return false;
+    if (!pm) {
+        for (LONG i = 0; i < n; i++) for (int a = 0; a < 3; a++) outPts[3 * i + a] = (float)((double)(g_dpPts[i][a] - cam[a]) * inv);
+        for (LONG i = 0; i < m; i++) for (int a = 0; a < 3; a++) outPts[3 * (n + i) + a] = (float)((double)(g_dpMarks[i][a] - cam[a]) * inv);
+        if (g_dpSeq != a0) return false;
+    }
     double x = q[0], y = q[1], z = q[2], w = q[3];
     double R[3] = { 1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y) };
     double U[3] = { 2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x) };
