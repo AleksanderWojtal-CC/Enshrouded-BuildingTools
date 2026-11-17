@@ -290,6 +290,14 @@
     X(S_ACT_OBJ_MENU, "obj.key_menu", "Object placement: settings window") \
     X(S_ACT_OBJ_UNDO, "obj.key_undo", "Object placement: undo (object in hand)") \
     X(S_OPT_TOOL_OBJECTS, "obj.tool", "Object lines") \
+    X(S_ACT_PLACE_ITEM, "obj.key_place_item", "Place one of the selected hotbar item where you aim") \
+    X(S_HUD_PLACE_ITEM, "obj.hud_place_item", "Place item") \
+    X(S_PI_PLACED, "obj.place_item_done", "Item placed: the game's pick-up (E) takes it back") \
+    X(S_PI_REMOTE, "obj.place_item_remote", "Placing items works only in your own world (single player or hosting) for now") \
+    X(S_PI_FAILED, "obj.place_item_failed", "The item could not be placed (nothing was taken)") \
+    X(S_PI_NO_TEMPLATE, "obj.place_item_no_template", "Not ready yet: walk past an item lying in a ruin once, then try again") \
+    X(S_PI_NO_ANSWER, "obj.place_item_no_answer", "The world did not answer: placing items works only in your own world") \
+    X(S_PI_UNAVAILABLE, "obj.place_item_unavailable", "Placing items is not available with this game version") \
     /* blueprints */ \
     X(S_OPT_TOOL_BP, "bp.tool", "Blueprints") \
     X(S_ACT_BP, "bp.key", "Blueprint mode on / off") \

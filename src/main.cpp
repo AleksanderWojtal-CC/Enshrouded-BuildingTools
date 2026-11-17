@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.0-dev1"
+#define MOD_VERSION "0.35.0-dev2"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -200,6 +200,7 @@ struct Config {
     int keyFillDiag = 0;                         // diagonal fill quick key
     int keyExact = 0;                            // exact mode on / off (Area mode)
     int keyObjUndo = 'Y';                        // undo with an object in hand (the game's undo key is read only with the hammer)
+    int keyPlaceItem = 'G';                      // place one of the selected hotbar item in the world (placeitems.h)
     int keyCreative  = 0;      // creative building on / off
     int keyReplaceHold = 0;    // Replace on while this key is held
     int keyPrefab = 0, keyAreaOn = 0, keyReplaceOn = 0, keyReplaceOff = 0;   // set a mode / Replace directly
@@ -276,6 +277,8 @@ static void write_full_ini(const Config& c) {
      .t("FillRoof=").i(c.keyFillRoof).t("\r\nFillRound=").i(c.keyFillRound).t("\r\nFillDiagonal=").i(c.keyFillDiag).t("\r\n")
      .t("; Area corners: two -> base + height -> exact (one click, then the sizes in a window)\r\nToggleExact=").i(c.keyExact).t("\r\n")
      .t("; Undo with an object in hand (the game reads its own undo key only with the hammer)\r\nObjectUndo=").i(c.keyObjUndo).t("\r\n")
+     .t("; Put one of the selected hotbar item (a material, food...) down where you aim (71 = G, 0 = off;\r\n")
+     .t(";     test feature, own world only); the game's pick-up (E) takes it back\r\nPlaceItem=").i(c.keyPlaceItem).t("\r\n")
      .t("ToggleCreative=").i(c.keyCreative).t("\r\n")
      .t("PrefabMode=").i(c.keyPrefab).t("\r\nAreaMode=").i(c.keyAreaOn).t("\r\n")
      .t("ReplaceOn=").i(c.keyReplaceOn).t("\r\nReplaceOff=").i(c.keyReplaceOff).t("\r\n")
@@ -441,6 +444,7 @@ static void load_config() {
     g_cfg.keyFillDiag   = ini_int(L"Keys", L"FillDiagonal", 0);
     g_cfg.keyExact      = ini_int(L"Keys", L"ToggleExact", 0);
     g_cfg.keyObjUndo    = ini_int(L"Keys", L"ObjectUndo", 'Y');
+    g_cfg.keyPlaceItem  = ini_int(L"Keys", L"PlaceItem", 'G');
     g_cfg.keyCreative   = ini_int(L"Keys", L"ToggleCreative", 0);
     g_cfg.keyPrefab     = ini_int(L"Keys", L"PrefabMode", 0);
     g_cfg.keyAreaOn     = ini_int(L"Keys", L"AreaMode", 0);
@@ -536,7 +540,7 @@ static void load_config() {
         ini_int(L"Tools", L"AreaShapes", -1) == -1 || ini_int(L"Objects", L"Count", -1) == -1 ||
         ini_int(L"Debug", L"Profile", -1) == -1 || ini_int(L"Blueprints", L"Objects", -1) == -1 ||
         ini_int(L"Objects", L"TurnStep", -1) == -1 || ini_int(L"Keys", L"ObjectKeysLayout", -1) == -1 ||
-        ini_int(L"Debug", L"PlaceAsPickup", -1) == -1)
+        ini_int(L"Debug", L"PlaceAsPickup", -1) == -1 || ini_int(L"Keys", L"PlaceItem", -1) == -1)
         write_full_ini(g_cfg);
 }
 
@@ -900,6 +904,17 @@ static const char* SIG_PROP_CHECK_CALL = "48 8D 56 10 48 8D 8E 80 00 00 00 48 89
 // random_pickup_loot_spawner (items lying in the world) and in PlaceProp's spawn 48d410.
 static const char* SIG_PI_PICKUP_SPAWN = "48 89 4C 24 28 44 8B CB 44 8B 00 48 8D 4D 00 48 89 4C 24 20 48 8B CE E8";  // call at +0x17
 static const char* SIG_PI_PROP_SPAWN   = "88 44 24 38 48 8D 45 F0 C6 44 24 30 00 48 89 44 24 28 4C 89 74 24 20 E8";  // call at +0x17
+// Place item (0.35.0-dev2, placeitems.h). Client: client_cycle_inventory_stock reads the main hand's
+// item instance (3853c0 at +0x1d) and its ItemInfo (e94470 at +0x30) every frame.
+static const char* SIG_PI_HAND_ITEM    = "48 8B 45 F0 48 8D 4D 28 4C 8B 4D E8 B2 19 4C 8B 44 24 60 48 89 74 24 28";
+// Server: inventory_actions' ItemAction switch: slot -> item instance 3854f0 (+0x25), writer 9bd3e0
+// (+0x5d), Trash handler 4001c0 (+0xad, its transaction calls are read from it), Inspect handler
+// 3ff670 (+0xc3, the call the mod takes over for its own request).
+static const char* SIG_PI_ITEM_ACTIONS = "48 8B 45 A0 48 8D 8D 80 01 00 00 4C 8B 8D 08 01 00 00 4C 8B 85 E8 00 00 00";
+// remove a count of an item from one inventory 411330(out, transaction, inventory entity, item, count)
+static const char* SIG_PI_REMOVE_ITEM  = "40 53 48 83 EC 30 8B 44 24 60 48 8B D9 89 44 24 28 48 8B 05 ?? ?? ?? ??";
+// loot_pickup_item: the call that hands a pickup's item to the player (3fbd70 at +0x34)
+static const char* SIG_PI_PICKUP_TAKE  = "8B 03 4C 8D 4D E0 4C 8B B5 A0 00 00 00 4C 8D 45 88 C6 44 24 38 01 48 8D 4C 24 40";
 static const char* SIG_PROP_PLACE_CALL = "44 8B 07 48 8D 95 20 01 00 00 48 8D 8D 70 01 00 00 E8 ?? ?? ?? ?? 0F B6 D8";
 static const char* SIG_PROP_PAY_A = "49 8D 90 10 01 00 00 45 0F B6 80 F8 01 00 00 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ??";
 static const char* SIG_PROP_PAY_B = "41 B0 01 48 8D 95 C0 04 00 00 48 8D 8D D0 03 00 00 E8 ?? ?? ?? ?? 84 C0";
@@ -1294,10 +1309,11 @@ static uint8_t* g_cxClientRet = nullptr;          // return address of client_cu
 static bool prop_now();
 static bool prop_item(const uint8_t* it);
 static void obj_ghost(const uint8_t* out, const uint8_t* q);
+static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, const uint8_t* sys);   // placeitems.h
 static uint8_t* cursor_xf_hook(uint8_t* out, uint8_t* sys, uint8_t* q, uint8_t* ray) {
     PROF(PF_CXF);
     uint8_t* r = PROF_CALL(PF_CXF_G, g_cxOrig(out, sys, q, ray));
-    if (out && q && g_cxClientRet && (uint8_t*)__builtin_return_address(0) == g_cxClientRet) obj_ghost(out, q);
+    if (out && q && g_cxClientRet && (uint8_t*)__builtin_return_address(0) == g_cxClientRet) { obj_ghost(out, q); pi_cursor_seen(out, q, sys); }
     if (out && sys && q && q[3] != 4 && prop_now() && g_cxClientRet && (uint8_t*)__builtin_return_address(0) == g_cxClientRet) {
         // an object in hand: the camera for the drawn path (the building cursor is not running)
         const DWORD now = GetTickCount();
@@ -4006,8 +4022,10 @@ static void remote_clicks(uint8_t* src, uint8_t flags) {
 struct PropSent { bool on; CursorXf saved[2]; };   // the cursors as they were before props.h moved them
 static void prop_encode_begin(uint8_t* src, uint8_t flags, PropSent* ps);
 static void prop_encode_end(uint8_t* src, const PropSent* ps);
+static void pi_input(uint8_t* src);                    // placeitems.h
 static uint64_t input_encode_hook(uint8_t* out, uint8_t* src, uint8_t* flags, uint64_t a4) {
     PROF(PF_INPUT);
+    if (src && !g_modOff) pi_input(src);
     uint8_t* item = flags && (*flags & 1) && !g_modOff && src && (building_now() || GetTickCount() - g_liveItemTick < 500) ? building_item() : nullptr;
     CursorXf saved, aim;
     const bool patch = item && freecam_aim(src, item, &aim);
@@ -4492,7 +4510,7 @@ static int* const g_allKeys[] = { &g_cfg.keyStructure, &g_cfg.keyReplace, &g_cfg
                                   &g_cfg.keyReplaceHold, &g_cfg.keyPrefab, &g_cfg.keyAreaOn, &g_cfg.keyReplaceOn, &g_cfg.keyReplaceOff,
                                   &g_cfg.keyFillRoof, &g_cfg.keyRoofTurn, &g_cfg.keyRoofShape,
                                   &g_cfg.keyThick, &g_cfg.keyOverhang, &g_cfg.keyFillRound, &g_cfg.keyRoundHollow, &g_cfg.keyRoundLying,
-                                  &g_cfg.keyFillDiag, &g_cfg.keyExact, &g_cfg.keyObjUndo,
+                                  &g_cfg.keyFillDiag, &g_cfg.keyExact, &g_cfg.keyObjUndo, &g_cfg.keyPlaceItem,
                                   &g_cfg.keyPropTurnP, &g_cfg.keyPropTurnM, &g_cfg.keyPropTiltP, &g_cfg.keyPropTiltM,
                                   &g_cfg.keyPropRollP, &g_cfg.keyPropRollM, &g_cfg.keyPropXP, &g_cfg.keyPropXM,
                                   &g_cfg.keyPropYP, &g_cfg.keyPropYM, &g_cfg.keyPropZP, &g_cfg.keyPropZM, &g_cfg.keyPropReset,
@@ -5218,6 +5236,7 @@ static KeyAction g_keyActions[] = {
     { S_ACT_OBJ_MODE, &g_cfg.keyObjMode, 0 },
     { S_ACT_OBJ_MENU, &g_cfg.keyObjMenu, 0 },
     { S_ACT_OBJ_UNDO, &g_cfg.keyObjUndo, 0 },
+    { S_ACT_PLACE_ITEM, &g_cfg.keyPlaceItem, 0 },
     { S_ACT_PROP_TURN_P, &g_cfg.keyPropTurnP, 0 },
     { S_ACT_PROP_TURN_M, &g_cfg.keyPropTurnM, 0 },
     { S_ACT_PROP_TILT_P, &g_cfg.keyPropTiltP, 0 },
@@ -5870,6 +5889,7 @@ static bool hud_info(char* out, int cap) {
     } else if (!g_modOff && obj_hud_info(b)) {
         prop_hud_info(b);
     } else if (!g_modOff && prop_hud_info(b)) {
+    } else if (!g_modOff && pi_hud_info(b)) {          // a simple item in the hotbar: Place item
     } else return false;
     copy_text(out, b.z(), cap);
     return true;

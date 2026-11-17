@@ -303,6 +303,14 @@ obj.key_mode = Object placement: next mode (single, line, curve, circle, arch, s
 obj.key_menu = Object placement: settings window
 obj.key_undo = Object placement: undo (object in hand)
 obj.tool = Object lines
+obj.key_place_item = Place one of the selected hotbar item where you aim
+obj.hud_place_item = Place item
+obj.place_item_done = Item placed: the game's pick-up (E) takes it back
+obj.place_item_remote = Placing items works only in your own world (single player or hosting) for now
+obj.place_item_failed = The item could not be placed (nothing was taken)
+obj.place_item_no_template = Not ready yet: walk past an item lying in a ruin once, then try again
+obj.place_item_no_answer = The world did not answer: placing items works only in your own world
+obj.place_item_unavailable = Placing items is not available with this game version
 
 # Blueprints
 bp.tool = Blueprints

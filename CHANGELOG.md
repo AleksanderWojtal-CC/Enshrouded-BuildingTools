@@ -3,6 +3,16 @@
 Each `## x.y.z` section is used as the release notes on GitHub and as the file
 changelog on Nexus Mods, so keep it short and written for players.
 
+## 0.35.0 (draft, not released)
+
+- **Place items** (test, your own world only): select a simple item in the hotbar (a
+  material, resource, food or other consumable) and press G (`[Keys] PlaceItem`, also on
+  the Keys page): one of it is put down where you aim, as the game's own item lying on the
+  ground, with its own model. The game's pick-up (E) takes it back. Weapons, armour,
+  tools, building materials, objects you can place anyway and anything with its own data
+  (durability, gems, upgrades) are not offered. The text under the crosshair shows the key
+  while a placeable item is selected. In a world you joined it is refused for now.
+
 ## 0.34.0
 
 - **Objects in the air**: with an object in hand, the tools wheel (Caps Lock) now has

@@ -1429,3 +1429,58 @@ table was re-read from the exe: name / length / fn / component lists).
   the mod's prop_place_hook runs for the player's own click: the object's spawn becomes the
   pickup template with the object's own item (its cost already paid by the game). Test: model
   shown, stays put (no physics), E gives the object back, save / reload, seen by a joined player.
+
+### 0.35.0-dev2: Place item from the hotbar (1.0.1.2 Hotfix #5 client RVAs, exe sha 5d9ef2f1)
+Aleksander could not test dev1's PlaceAsPickup: a material in the hotbar has no use in vanilla,
+so dev2 adds a key ([Keys] PlaceItem, default G) for the selected hotbar item. Offline analysis
+only; untested in game at the time of writing.
+- **Enums** (read from the exe): `InventoryActionType` 0 One, 1 Half, 2 All, 3 CustomAmount,
+  4 Destroy; `ItemActionType` 0 Inspect, 1 Consume, 2 Trash, 3 UnlockPerk, 4 Tint, 5 TintRemove;
+  `EquipmentSlotType` (ItemInfo +0x104) 0 Invalid (plain items), 1 MeleeWeapon, 2 Tool, 3 BuildTool,
+  4 MidRangeWeapon, 5 RangeWeapon, 6 Arrow, 7 Spell, 8 FishingBait, 9 TerrainMaterial,
+  10/11 BlueprintMaterial, 12 OvergrowthMaterial, 13-17 Armour, 18 Shield, 34 HookShot,
+  35 Glider, 36 Consumable, 37 Armour_Ring, 38 Backpack. The game also has a GameplayAction
+  `DropItem` (runtime 22, digital input bit 12) and ActionSequenceTrigger `DropItem` 16; no
+  handler that drops a hotbar item into the world was found (not followed further).
+- **Hand item (client)**: `client_cycle_inventory_stock` 2b4390 reads the main hand's
+  ItemInstanceInfo {slotId, itemId, pide} with 3853c0(out, EquipmentSlot 25, ...) at **2b443f**
+  and its ItemInfo with e94470 at **2b4452** every frame (SIG_PI_HAND_ITEM 2b4422). The mod
+  hooks both calls; the key is polled there. `SlotSelection` (0xd8) also has actionItem
+  (ItemInstanceInfo +0xa8) and actionbarSlotSelection (+0xc0).
+- **Request**: `ClientPlayerInputData.itemAction` +0x1dc (ItemAction 0x18: slot 8, secondary
+  slot 8, version +0x10, type +0x14). Server side PlayerInput has an 8-byte header: itemAction at
+  +0x1e4, version +0x1f4, type +0x1f8; ServerConsumedPlayerInput +0x80 consumedItemAction.
+- **Server**: `inventory_actions` 4047f0 (PlayerInput, SlotSelection...) switches on the type at
+  404e20: 0 Inspect -> 3ff670, 2 Trash -> 4001c0, 3 -> 3ff8a0, 4 -> 3fff50, 5 -> 3854f0 path;
+  1 (Consume) and unknown types are not handled there. Handlers get (&action.slot, ctx = rbp-0x60
+  of the system; [ctx] = the system argument). Inspect clears the item's "new" mark (pide flag
+  0x40) or sends a knowledge event: harmless as the carrier. SIG_PI_ITEM_ACTIONS 404e50.
+- **Transaction** (as the Trash handler 4001c0 builds it): info 0xec (25c030 init; +0 byte 1,
+  +8 [ctx], +0x10 ctx+0xd8 (item registry), +0x18 ctx+0xa8, +0x28 ctx+0x160, +0x30 ctx+0x148,
+  +0x38 ctx+0x190, +0x40 ctx+0x168, +0x48 ctx+0x178, +0x58 ctx+0x158, +0xa0 ctx+0x1b0,
+  +0xa8 ctx+0x1a0, +0xc0 ctx+0xf0, +0xc8 current entity 9bf9e0([ctx], tmp)); tx (~0x71f0 bytes)
+  2219f0 init, 419140(tx, info), apply 40fe30(tx), roll back 418150(tx), free 221b40(tx).
+  Slot -> item instance 3854f0(out, slotId, [ctx+0x148], [ctx+0x168], [ctx]).
+- **Remove a count**: 411330(out, tx, inventory entity, item, count) -> 411360; out {u8 status
+  (0x16 = entity has no inventory), u32 left at +8}. PayCost mode 0 (495f20 -> 3f89e0) uses it
+  per cost entry with tx+0xe0 as the entity (chest order tx+0xb1). The mod passes the hotbar
+  slot's own inventory entity (slotId.entityId). The transfer handler 3fd580 shows the other
+  primitives: 412c00 destroy a slot (type Destroy), 414db0 move an amount to a slot
+  (CustomAmount), 415010 to an entity.
+- **Spawn** from the item-action system: writer 9bd3e0([ctx]) (the type-5 path at 404ead uses
+  it too), creator entity = 9bf9e0([ctx]) as the loot spawner and PlaceProp pass it (both a and
+  b), last byte = the global PlaceProp reads at 48d6f1. Components CurrentTransform (0x38: int64
+  pos[3], quat, scale 1,1,1), PickupItem {item, 0, level 0, rarity item+0x17, amount 1},
+  PickupItemModelSetup. Template: the item's overridePickupEntity (+0x28) if set, else the
+  generic one seen from random_pickup_loot_spawner this session, else the one saved in
+  BuildingTools-PlaceItems.ini. The transaction is applied only when the spawn returned an
+  entity id; otherwise rolled back.
+- **Taking it back**: loot_pickup_item 407f00 hands the item over with 3fbd70 at **408172**
+  (SIG_PI_PICKUP_TAKE 40813e); the entity being processed (9bf9e0(sys)) is the pickup.
+- **Aim**: the client cursor transform (28bc80, cursor_xf_hook) when it runs with the item in
+  hand and is valid within 14 m of the camera; else 2.5 m past the camera's look-at distance
+  along its view (ClientPlayerInputData +0x20 ClientCamera: WorldPosition, quat +0x18, distance
+  +0x28). Whether client_cursor computes a cursor for a non-building item is unknown (logged).
+- Open questions for the test: does the encoded input carry the item action in single player,
+  does 411330 take from the hotbar inventory, is the pickup static or does it fall, is it saved,
+  does a joined player see it, and does E give exactly one back.

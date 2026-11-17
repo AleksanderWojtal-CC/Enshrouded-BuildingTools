@@ -300,6 +300,14 @@ obj.key_mode = 物件放置：下一模式（單個、直線、曲線、圓、�
 obj.key_menu = 物件放置：設定視窗
 obj.key_undo = 物件放置：復原（手持物件）
 obj.tool = 物件線
+obj.key_place_item = 把快捷列中選取的物品放一個到準星所指之處
+obj.hud_place_item = 放置物品
+obj.place_item_done = 物品已放置：用遊戲的拾取（E）即可取回
+obj.place_item_remote = 放置物品目前只能在你自己的世界中使用（單人或主機）
+obj.place_item_failed = 無法放置該物品（未扣除任何物品）
+obj.place_item_no_template = 尚未就緒：先從遺跡中地上的物品旁走過一次，然後再試
+obj.place_item_no_answer = 世界沒有回應：放置物品只能在你自己的世界中使用
+obj.place_item_unavailable = 此遊戲版本無法使用放置物品
 
 # Blueprints
 bp.tool = 藍圖

@@ -150,6 +150,7 @@ static void pi_before_place(void* ctx, const uint8_t* info, uint32_t item) {
 }
 static void pi_after_place() { g_piArmItem = 0; }
 
+static void install_place_item_tool();
 static void install_place_items() {
     InitializeCriticalSection(&g_piLock);
     auto rel = [](uint8_t* at) -> uint8_t* { return at && at[0] == 0xE8 ? at + 5 + *(int32_t*)(at + 1) : nullptr; };
@@ -165,4 +166,401 @@ static void install_place_items() {
     int a = hook_calls(fn, (void*)&pi_pickup_spawn_hook, &pickSite, 1);
     int b = g_dedicated ? 0 : hook_calls(fn, (void*)&pi_prop_spawn_hook, &propSite, 1);
     LOG(.str("place items: pickup watch ").i(a).str(", object spawn ").i(b).str("; DumpItems ").i(g_cfg.dumpItems).str(", PlaceAsPickup ").i(g_cfg.placeAsPickup));
+    install_place_item_tool();
+}
+
+// ============================================================================================
+// 0.35.0-dev2: Place item (hotbar). With a simple item selected in the hotbar (a material,
+// resource, food or other consumable: no weapons, armour or tools, nothing with per-item data,
+// no placeable objects), [Keys] PlaceItem (default G) puts ONE of it down where the player aims,
+// as the game's own item pickup; the game's pick-up (E) takes it back. Own world only (single
+// player or hosting) for now. docs/reverse-engineering-notes.md "0.35.0-dev2".
+//
+// - Client: client_cycle_inventory_stock reads the main hand's item instance (3853c0, EquipmentSlot
+//   25) and its ItemInfo (e94470) every frame: the hint and the key are polled there.
+// - The request travels as the game's own ItemAction (ClientPlayerInputData +0x1dc: slot, secondary
+//   slot, version, type) with type 0 Inspect and a marker in the secondary slot. Without the mod the
+//   server would just "inspect" the item (it clears its "new" mark).
+// - Server (same process): inventory_actions calls the Inspect handler 3ff670(&action.slot, ctx); the
+//   mod takes that call for its own request. It builds a transaction the way the Trash handler 4001c0
+//   does (25c030 info from ctx, 2219f0 + 419140), takes ONE item from the hotbar inventory with
+//   411330(out, tx, inventory entity, item, 1), spawns the pickup (95f7f0 with the system's writer
+//   9bd3e0) and only then applies the transaction (40fe30); a failed spawn rolls it back (418150).
+// - loot_pickup_item's hand-over 3fbd70 is watched to log when a placed pickup is taken back.
+
+static const uint32_t kPiMarker = 0x4d544950;      // "PITM" in ItemAction.secondarySlotId.entityId
+static const uint8_t  kPiMarkerIdx = 0xa7;
+
+typedef uint8_t* (*PiHandInstFn)(uint8_t* out, uint64_t slot, uint64_t a, uint64_t b, uint64_t c, uint64_t d);
+typedef uint8_t* (*PiItemByIdFn)(uint32_t id, void* reg);
+typedef uint64_t (*PiInspectFn)(uint8_t* act, uint8_t* ctx);
+typedef uint8_t* (*PiSlotItemFn)(uint8_t* out, uint64_t slot, uint64_t inv, uint64_t eq, void* sys);
+typedef void*    (*PiWriterFn)(void* sys);
+typedef uint32_t* (*PiCurEntFn)(void* sys, void* tmp);
+typedef void*    (*PiTx1Fn)(void* tx);
+typedef void*    (*PiTxBeginFn)(void* tx, void* info);
+typedef uint8_t* (*PiRemoveFn)(uint8_t* out, void* tx, uint32_t inventory, uint32_t item, uint32_t count);
+typedef uint64_t (*PiTakeFn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+static PiHandInstFn g_piHandInst = nullptr;
+static PiItemByIdFn g_piItemById = nullptr;
+static PiInspectFn  g_piInspect = nullptr;
+static PiSlotItemFn g_piSlotItem = nullptr;
+static PiWriterFn   g_piWriter = nullptr;
+static PiCurEntFn   g_piCurEnt = nullptr;
+static PiTx1Fn      g_piInfoInit = nullptr, g_piTxInit = nullptr, g_piTxCommit = nullptr, g_piTxAbort = nullptr, g_piTxFree = nullptr;
+static PiTxBeginFn  g_piTxBegin = nullptr;
+static PiRemoveFn   g_piRemove = nullptr;
+static PiTakeFn     g_piTake = nullptr;
+static const uint8_t* g_piSpawnFlag = nullptr;     // the global byte both game spawns pass last
+static bool g_piClientOk = false, g_piServerOk = false;
+
+// ---- the item in hand (client, game thread)
+struct PiHand { uint8_t slot[8]; uint32_t item, pide; uint8_t* info; DWORD tick; };
+static PiHand g_piHandNext;                          // instance read, ItemInfo not yet
+static PiHand g_piHand;                              // last complete read
+static const char* pi_why_not(const uint8_t* it, uint32_t pide) {
+    if (!it || !readable(it, 0x828)) return "unknown item";
+    if (pide) return "has per-item data (durability, gems, upgrades)";
+    const uint32_t fl = *(const uint32_t*)(it + 0x5d8);
+    if (fl & 0x2) return "has per-item data (HasPIDE)";
+    if (fl & 0x4) return "a container";
+    if (fl & 0x8) return "a blueprint";
+    if (fl & 0x100) return "an NPC";
+    if (!pi_zero(it + 0x3c0)) return "a placeable object (use object placement)";
+    const uint8_t slot = it[0x104];                  // EquipmentSlotType: 0 none, 6 Arrow, 8 FishingBait, 36 Consumable
+    if (slot != 0 && slot != 6 && slot != 8 && slot != 36) return "equipment (weapon, tool, armour, building material)";
+    return nullptr;
+}
+static uint8_t* pi_hand_inst_hook(uint8_t* out, uint64_t slot, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    uint8_t* r = g_piHandInst(out, slot, a, b, c, d);
+    if (r && readable(r, 16)) {
+        memcpy(g_piHandNext.slot, r, 8);
+        g_piHandNext.item = *(uint32_t*)(r + 8); g_piHandNext.pide = *(uint32_t*)(r + 12);
+        g_piHandNext.tick = GetTickCount();
+    }
+    return r;
+}
+
+// ---- the request (client -> server, same process)
+enum { PI_IDLE = 0, PI_SEND = 1, PI_SENT = 2, PI_BUSY = 3 };
+struct PiReq { uint8_t slot[8]; uint32_t item, seq; DWORD tick; };
+static PiReq g_piReq;
+static volatile LONG g_piState = PI_IDLE;
+static volatile LONG g_piSeq = 0;
+static volatile LONG g_piResult = 0;                 // server -> client: 1 placed, -1 failed, -2 no template
+
+// the aim: the client cursor transform (cursor_xf_hook in main.cpp, any held item) and the camera
+struct PiCursor { int64_t pos[3]; float rot[4]; uint8_t valid, mode; DWORD tick; int64_t cam[3]; float fwd[3]; float camDist; };
+static PiCursor g_piCur;
+static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, const uint8_t* sys) {
+    if (!out || !q || !sys || !readable(sys + 0x640, 0x40)) return;
+    PiCursor c;
+    memcpy(c.pos, out, 24); memcpy(c.rot, out + 0x18, 16); c.valid = out[0x28]; c.mode = q[3];
+    memcpy(c.cam, sys + 0x640, 24);
+    const float* cq = (const float*)(sys + 0x658);
+    const float x = cq[0], y = cq[1], z = cq[2], w = cq[3];
+    c.fwd[0] = 2.f * (x * z + w * y); c.fwd[1] = 2.f * (y * z - w * x); c.fwd[2] = 1.f - 2.f * (x * x + y * y);
+    c.camDist = *(const float*)(sys + 0x678);
+    c.tick = GetTickCount();
+    g_piCur = c;
+}
+static int64_t g_piPos[3]; static float g_piRot[4];  // the spawn transform of the current request
+static volatile LONG g_piNeedCam = 0;                // no live cursor: pi_input puts it in front of the input's camera
+
+static bool pi_hand_simple(const PiHand& h) { return h.item && GetTickCount() - h.tick < 500 && !pi_why_not(h.info, h.pide); }
+static bool pi_available() { return g_cfg.keyPlaceItem > 0 && !g_modOff && g_piClientOk && pi_hand_simple(g_piHand); }
+
+static void pi_press() {
+    const PiHand h = g_piHand;
+    if (remote_known() || g_dedicated) { flash(T(S_PI_REMOTE)); beep(MB_ICONHAND); LOG(.str("place item: refused, joined someone else's world")); return; }
+    if (!g_piServerOk) { flash(T(S_PI_UNAVAILABLE)); beep(MB_ICONHAND); LOG(.str("place item: refused, the server part is not available")); return; }
+    if (g_piState != PI_IDLE && GetTickCount() - g_piReq.tick < 3000) return;
+    // where: the client cursor if it is live and near, else in front of the camera
+    const PiCursor c = g_piCur;
+    const DWORD now = GetTickCount();
+    const bool live = now - c.tick < 500;
+    double d2 = 0;
+    for (int a = 0; a < 3; a++) { const double d = (double)(c.pos[a] - c.cam[a]) / core::kFix; d2 += d * d; }
+    const bool aim = live && c.valid && d2 < 14.0 * 14.0 && (c.pos[0] | c.pos[1] | c.pos[2]);
+    g_piNeedCam = 0;
+    if (aim) { memcpy(g_piPos, c.pos, 24); memcpy(g_piRot, c.rot, 16); }
+    else if (live) {
+        const float dist = (c.camDist >= 0.f && c.camDist < 50.f ? c.camDist : 3.f) + 2.5f;
+        for (int a = 0; a < 3; a++) g_piPos[a] = c.cam[a] + (int64_t)((double)c.fwd[a] * dist * core::kFix);
+        g_piRot[0] = g_piRot[1] = g_piRot[2] = 0.f; g_piRot[3] = 1.f;
+    } else g_piNeedCam = 1;
+    memcpy(g_piReq.slot, h.slot, 8); g_piReq.item = h.item; g_piReq.seq = (uint32_t)InterlockedIncrement(&g_piSeq); g_piReq.tick = now;
+    g_piResult = 0;
+    LOG(.str("place item: request ").u(g_piReq.seq).str(" item ").u(h.item).str(" from slot ").x(*(uint32_t*)h.slot).c('/').u(h.slot[4])
+        .str(" at (").fix(g_piPos[0]).c(',').fix(g_piPos[1]).c(',').fix(g_piPos[2]).str(") rot (").f(g_piRot[0], 3).c(',').f(g_piRot[1], 3).c(',')
+        .f(g_piRot[2], 3).c(',').f(g_piRot[3], 3).str(") from the ").str(aim ? "cursor" : live ? "camera" : "input's camera (set when sent)")
+        .str(" (cursor mode ").u(c.mode).str(" valid ").u(c.valid).str(" age ").u(now - c.tick).str(" ms, ").f(core::core_sqrt((float)d2), 1).str(" m from the camera)"));
+    InterlockedExchange(&g_piState, PI_SEND);
+}
+
+// client input packet (input_encode_hook): the request as an Inspect ItemAction with the marker
+static void pi_input(uint8_t* src) {
+    if (g_piState != PI_SEND || !src || !readable(src + 0x1dc, 0x18)) return;
+    if (g_piNeedCam && readable(src + 0x20, 0x40)) {        // ClientCamera: WorldPosition, orientation, distance
+        const int64_t* cam = (const int64_t*)(src + 0x20);
+        const float* cq = (const float*)(src + 0x38);
+        const float x = cq[0], y = cq[1], z = cq[2], w = cq[3];
+        const float f[3] = { 2.f * (x * z + w * y), 2.f * (y * z - w * x), 1.f - 2.f * (x * x + y * y) };
+        const float cd = *(const float*)(src + 0x48);
+        const float dist = (cd >= 0.f && cd < 50.f ? cd : 3.f) + 2.5f;
+        for (int k = 0; k < 3; k++) g_piPos[k] = cam[k] + (int64_t)((double)f[k] * dist * core::kFix);
+        g_piRot[0] = g_piRot[1] = g_piRot[2] = 0.f; g_piRot[3] = 1.f;
+        g_piNeedCam = 0;
+        LOG(.str("place item: from the input's camera (").fix(cam[0]).c(',').fix(cam[1]).c(',').fix(cam[2]).str(") fwd (").f(f[0], 2).c(',').f(f[1], 2).c(',')
+            .f(f[2], 2).str(") distance ").f(cd, 2).str(" -> (").fix(g_piPos[0]).c(',').fix(g_piPos[1]).c(',').fix(g_piPos[2]).c(')'));
+    }
+    uint8_t* a = src + 0x1dc;
+    memcpy(a, g_piReq.slot, 8);
+    *(uint32_t*)(a + 8) = kPiMarker; a[0xc] = kPiMarkerIdx; a[0xd] = a[0xe] = a[0xf] = 0;
+    *(uint32_t*)(a + 0x10) += 1;
+    a[0x14] = 0;                                              // ItemActionType Inspect
+    g_piReq.tick = GetTickCount();
+    InterlockedExchange(&g_piState, PI_SENT);
+    LOG(.str("place item: request ").u(g_piReq.seq).str(" sent as item action v").u(*(uint32_t*)(a + 0x10))
+        .str(" (primary cursor (").fix(*(int64_t*)(src + 0x2f8)).c(',').fix(*(int64_t*)(src + 0x300)).c(',').fix(*(int64_t*)(src + 0x308)).str("))"));
+}
+
+// game thread, every frame (client_cycle_inventory_stock): the hand's ItemInfo, the key, the answer
+static uint8_t* pi_hand_info_hook(uint32_t item, void* reg) {
+    uint8_t* it = g_piItemById(item, reg);
+    if (g_piHandNext.item == item && GetTickCount() - g_piHandNext.tick < 100) {
+        PiHand h = g_piHandNext; h.info = it;
+        static uint32_t lastItem = 0xffffffff; static uint64_t lastSlot = 0;
+        if (h.item != lastItem || *(uint64_t*)h.slot != lastSlot) {
+            lastItem = h.item; lastSlot = *(uint64_t*)h.slot;
+            const char* why = pi_why_not(it, h.pide);
+            LOG(.str("place item: in hand item ").u(h.item).str(" slot ").x(*(uint32_t*)h.slot).c('/').u(h.slot[4]).str(" pide ").x(h.pide)
+                .str(it ? " cat " : "").u(it ? it[0xcc] : 0).str(" equip ").u(it ? it[0x104] : 0).str(" flags ").x(it ? *(uint32_t*)(it + 0x5d8) : 0)
+                .str(why ? ": not placeable, " : ": can be placed").str(why ? why : ""));
+        }
+        g_piHand = h;
+        if (!g_bpItemReg && reg) g_bpItemReg = reg;           // item names for the hint (bpobjects.h)
+    }
+    // the key (once per press)
+    static LONG was = 0;
+    uint8_t* scr = hud_screen_byte();
+    const bool focus = game_focused() && !g_menuOpen && !g_objWin && scr && *scr == SCREEN_INGAME;
+    const LONG down = g_cfg.keyPlaceItem > 0 && focus && key_down(g_cfg.keyPlaceItem) ? 1 : 0;
+    if (down && !InterlockedExchange(&was, down) && pi_available()) pi_press();
+    if (!down) was = 0;
+    // the answer
+    const LONG res = InterlockedExchange(&g_piResult, 0);
+    if (res == 1) { flash(T(S_PI_PLACED)); beep(MB_ICONASTERISK); }
+    else if (res == -1) { flash(T(S_PI_FAILED)); beep(MB_ICONHAND); }
+    else if (res == -2) { flash(T(S_PI_NO_TEMPLATE)); beep(MB_ICONHAND); }
+    if ((g_piState == PI_SENT || g_piState == PI_SEND) && GetTickCount() - g_piReq.tick > 3000) {
+        InterlockedExchange(&g_piState, PI_IDLE);
+        flash(T(S_PI_NO_ANSWER)); beep(MB_ICONHAND);
+        LOG(.str("place item: request ").u(g_piReq.seq).str(" got no answer from the server (not this process's world?)"));
+    }
+    return it;
+}
+
+// floating text hint
+static bool pi_hud_info(Buf& b) {
+    if (!pi_available() || g_cfg.keyPlaceItem <= 0) return false;
+    char k[32]; vk_name(g_cfg.keyPlaceItem, k);
+    b.c('[').str(k).str("] ").str(T(S_HUD_PLACE_ITEM));
+    if (const char* n = bp_item_name(g_piHand.item)) b.str(": ").str(n);
+    return true;
+}
+
+// ---- server: the generic pickup template, remembered between sessions
+static uint8_t g_piSaved[16]; static bool g_piSavedOk = false;
+static void pi_tpl_path(wchar_t* p) { lstrcpyW(p, g_dir); lstrcatW(p, L"BuildingTools-PlaceItems.ini"); }
+static void pi_tpl_load() {
+    wchar_t p[MAX_PATH], v[64] = {}; pi_tpl_path(p);
+    GetPrivateProfileStringW(L"Pickup", L"Template", L"", v, 64, p);
+    uint8_t g[16] = {}; int n = 0;
+    for (int k = 0; v[k] && n < 32; k++) {
+        const wchar_t ch = v[k]; int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+        if (d < 0) { n = -1; break; }
+        g[n / 2] = (uint8_t)(g[n / 2] << 4 | d); n++;
+    }
+    if (n == 32 && !pi_zero(g)) { memcpy(g_piSaved, g, 16); g_piSavedOk = true; Buf l; l.str("place item: pickup template from the last session "); pi_guid(l, g); log_line(l); }
+}
+static void pi_tpl_save(const uint8_t* g) {
+    if (g_piSavedOk && !memcmp(g_piSaved, g, 16)) return;
+    memcpy(g_piSaved, g, 16); g_piSavedOk = true;
+    Buf b; pi_guid(b, g);
+    wchar_t v[40], p[MAX_PATH]; for (int k = 0; k <= b.n && k < 39; k++) v[k] = (wchar_t)(uint8_t)b.z()[k]; v[39] = 0;
+    pi_tpl_path(p);
+    WritePrivateProfileStringW(L"Pickup", L"Template", v, p);
+    Buf l; l.str("place item: pickup template saved: "); pi_guid(l, g); log_line(l);
+}
+// The template for this item: its own overridePickupEntity (+0x28) as the game's spawner does, else
+// the generic one (a seen template that is not some item's own override), else last session's.
+static bool pi_item_template(const uint8_t* it, void* reg, uint8_t* out, const char** how) {
+    if (it && !pi_zero(it + 0x28)) { memcpy(out, it + 0x28, 16); *how = "the item's own"; return true; }
+    EnterCriticalSection(&g_piLock);
+    int best = -1;
+    for (int i = 0; i < g_piTplN; i++) {
+        const uint8_t* f = g_piTpl[i].firstItem && reg ? g_piItemById(g_piTpl[i].firstItem, reg) : nullptr;
+        if (f && readable(f + 0x28, 16) && !memcmp(f + 0x28, g_piTpl[i].guid, 16)) continue;   // that item's own template
+        if (best < 0 || g_piTpl[i].seen > g_piTpl[best].seen) best = i;
+    }
+    uint8_t g[16]; if (best >= 0) memcpy(g, g_piTpl[best].guid, 16);
+    LeaveCriticalSection(&g_piLock);
+    if (best >= 0) { pi_tpl_save(g); memcpy(out, g, 16); *how = "generic (seen this session)"; return true; }
+    if (g_piSavedOk) { memcpy(out, g_piSaved, 16); *how = "generic (saved)"; return true; }
+    return false;
+}
+
+// our pickups this session (for the "taken back" log)
+struct PiPlaced { uint32_t entity, item; };
+static PiPlaced g_piPlacedList[64]; static int g_piPlacedN = 0;
+
+alignas(16) static uint8_t g_piTx[0x7400];           // the transaction (the game keeps it on the stack: 0x71f0)
+static void pi_server_place(uint8_t* act, uint8_t* ctx) {
+    const PiReq req = g_piReq;
+    if (g_piState != PI_SENT || memcmp(req.slot, act, 8)) {
+        static LONG n = 0;
+        if (InterlockedIncrement(&n) <= 5) LOG(.str("place item: a request from another player (slot ").x(*(uint32_t*)act).c('/').u(act[4]).str(") ignored: own world only for now"));
+        return;
+    }
+    InterlockedExchange(&g_piState, PI_BUSY);
+    LONG result = -1;
+    void* sys = *(void**)ctx;
+    alignas(16) uint8_t inst[0x20] = {};
+    uint8_t* in = g_piSlotItem(inst, *(uint64_t*)act, *(uint64_t*)(ctx + 0x148), *(uint64_t*)(ctx + 0x168), sys);
+    const uint32_t item = in ? *(uint32_t*)(in + 8) : 0, pide = in ? *(uint32_t*)(in + 12) : 0;
+    void* reg = *(void**)(ctx + 0xd8);
+    const uint8_t* it = item ? g_piItemById(item, reg) : nullptr;
+    const char* why = pi_why_not(it, pide);
+    uint8_t tpl[16]; const char* how = "";
+    if (item != req.item) LOG(.str("place item: the slot holds item ").u(item).str(", not ").u(req.item).str(": nothing done"));
+    else if (why) LOG(.str("place item: item ").u(item).str(" refused on the server: ").str(why));
+    else if (!pi_item_template(it, reg, tpl, &how)) {
+        result = -2;
+        LOG(.str("place item: no pickup template known yet (walk past an item lying in a ruin once): nothing done"));
+    } else {
+        { Buf l; l.str("place item: template "); pi_guid(l, tpl); l.str(" (").str(how).str(") for item ").u(item); log_line(l); }
+        // the transaction, built like the game's Trash handler
+        alignas(16) uint8_t info[0x100] = {};
+        g_piInfoInit(info);
+        info[0] = 1;
+        *(void**)(info + 0x08) = sys;
+        auto cp = [&](int to, int from) { *(uint64_t*)(info + to) = *(uint64_t*)(ctx + from); };
+        cp(0x10, 0xd8); cp(0x18, 0xa8); cp(0x28, 0x160); cp(0x30, 0x148); cp(0x38, 0x190); cp(0x40, 0x168);
+        cp(0x48, 0x178); cp(0x58, 0x158); cp(0xa0, 0x1b0); cp(0xa8, 0x1a0); cp(0xc0, 0xf0);
+        alignas(16) uint8_t tmp[16] = {};
+        uint32_t* cur = g_piCurEnt(sys, tmp);
+        const uint32_t player = cur ? *cur : 0;
+        *(uint32_t*)(info + 0xc8) = player;
+        memset(g_piTx, 0, sizeof g_piTx);
+        g_piTxInit(g_piTx);
+        g_piTxBegin(g_piTx, info);
+        alignas(16) uint8_t out[0x10] = {};
+        const uint32_t inv = *(uint32_t*)act;
+        g_piRemove(out, g_piTx, inv, item, 1);
+        const bool took = out[0] == 0 && *(uint32_t*)(out + 8) == 0;
+        LOG(.str("place item: take item ").u(item).str(" x1 from inventory ").x(inv).str(" of player ").x(player)
+            .str(": status ").u(out[0]).str(", left ").u(*(uint32_t*)(out + 8)).str(took ? " (ok)" : " (failed)"));
+        uint32_t ent = 0;
+        if (took) {
+            alignas(16) uint8_t xf[0x38] = {};
+            memcpy(xf, g_piPos, 24); memcpy(xf + 0x18, g_piRot, 16);
+            *(float*)(xf + 0x28) = *(float*)(xf + 0x2c) = *(float*)(xf + 0x30) = 1.f;
+            alignas(8) uint8_t pick[0x1c] = {};
+            *(uint32_t*)pick = item;
+            pick[0x18] = it[0x17];                                 // rarity
+            *(uint16_t*)(pick + 0x1a) = 1;
+            alignas(8) uint8_t tag[8] = {};
+            PiSpawnEntry e[3] = { { kHashCurrentTransform, 0, xf, 0x38 }, { kHashPickupItem, 0, pick, 0x1c }, { kHashPickupModelSetup, 0, tag, 1 } };
+            PiSpawnList list = { e, 3 };
+            void* writer = g_piWriter(sys);
+            uint32_t outEnt = 0;
+            const uint8_t flag = g_piSpawnFlag && readable(g_piSpawnFlag, 1) ? *g_piSpawnFlag : 0;
+            LOG(.str("place item: spawn at (").fix(g_piPos[0]).c(',').fix(g_piPos[1]).c(',').fix(g_piPos[2]).str(") rot (").f(g_piRot[0], 3).c(',')
+                .f(g_piRot[1], 3).c(',').f(g_piRot[2], 3).c(',').f(g_piRot[3], 3).str("), writer ").x((uint64_t)writer).str(", flag ").u(flag));
+            uint32_t* r = writer ? g_piSpawn(writer, &outEnt, player, player, tpl, &list, 0, flag) : nullptr;
+            ent = r && readable(r, 4) ? *r : 0;
+            LOG(.str("place item: spawn result entity ").x(ent));
+        }
+        if (took && ent && ent != 0xffffffffu) {
+            g_piTxCommit(g_piTx);
+            result = 1;
+            if (g_piPlacedN < 64) g_piPlacedList[g_piPlacedN++] = PiPlaced{ ent, item };
+            LOG(.str("place item: placed item ").u(item).str(" as pickup ").x(ent).str(", one item taken"));
+        } else {
+            g_piTxAbort(g_piTx);
+            LOG(.str("place item: not placed, the transaction was rolled back (nothing taken)"));
+        }
+        g_piTxFree(g_piTx);
+    }
+    g_piResult = result;
+    InterlockedExchange(&g_piState, PI_IDLE);
+}
+static uint64_t pi_inspect_hook(uint8_t* act, uint8_t* ctx) {
+    if (act && ctx && readable(act, 0x18) && *(uint32_t*)(act + 8) == kPiMarker && act[0xc] == kPiMarkerIdx && act[0x14] == 0) {
+        pi_server_place(act, ctx);
+        return 0;
+    }
+    return g_piInspect(act, ctx);
+}
+// loot_pickup_item hands a pickup's item over (the entity being processed is the pickup)
+static uint64_t pi_take_hook(uint64_t out, uint64_t sys, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+    alignas(16) uint8_t tmp[16] = {};
+    uint32_t* cur = sys ? g_piCurEnt((void*)sys, tmp) : nullptr;
+    const uint32_t ent = cur && readable(cur, 4) ? *cur : 0;
+    uint64_t r = g_piTake(out, sys, a, b, c, d, e, f);
+    bool ours = false;
+    for (int i = 0; i < g_piPlacedN; i++) if (g_piPlacedList[i].entity == ent) {
+        ours = true;
+        LOG(.str("place item: pickup ").x(ent).str(" (item ").u(g_piPlacedList[i].item).str(") taken back with the game's pick-up, result ")
+            .u(out && readable((void*)out, 1) ? *(uint8_t*)out : 255));
+        g_piPlacedList[i] = g_piPlacedList[--g_piPlacedN];
+        break;
+    }
+    static LONG n = 0;
+    if (!ours && g_piPlacedN && InterlockedIncrement(&n) <= 10) LOG(.str("place item: pickup ").x(ent).str(" taken (not one placed this session)"));
+    return r;
+}
+
+static void install_place_item_tool() {
+    if (g_dedicated) return;
+    auto rel = [](uint8_t* at) -> uint8_t* { return at && at[0] == 0xE8 ? at + 5 + *(int32_t*)(at + 1) : nullptr; };
+    pi_tpl_load();
+    // client: the hand
+    uint8_t* hs = find_unique("PiHandItem", SIG_PI_HAND_ITEM);
+    uint8_t* instSite = hs ? hs + 0x1d : nullptr, *infoSite = hs ? hs + 0x30 : nullptr;
+    uint8_t* instFn = rel(instSite), *infoFn = rel(infoSite);
+    if (instFn && infoFn && g_piSpawn) {
+        g_piHandInst = (PiHandInstFn)instFn; g_piItemById = (PiItemByIdFn)infoFn;
+        g_piClientOk = hook_calls(instFn, (void*)&pi_hand_inst_hook, &instSite, 1) == 1 &&
+                       hook_calls(infoFn, (void*)&pi_hand_info_hook, &infoSite, 1) == 1;
+    }
+    // server: the item actions
+    uint8_t* ia = find_unique("PiItemActions", SIG_PI_ITEM_ACTIONS);
+    uint8_t* slotFn = ia ? rel(ia + 0x25) : nullptr, *wrFn = ia ? rel(ia + 0x5d) : nullptr;
+    uint8_t* trash = ia ? rel(ia + 0xad) : nullptr;
+    uint8_t* inspSite = ia ? ia + 0xc3 : nullptr, *inspFn = rel(inspSite);
+    uint8_t* rm = find_unique("PiRemoveItem", SIG_PI_REMOVE_ITEM);
+    uint8_t* os = find_unique("PropSpawnCall", SIG_PI_PROP_SPAWN);
+    bool ok = slotFn && wrFn && inspFn && rm && g_piItemById && g_piSpawn &&
+              trash && !memcmp(trash, "\x40\x55\x57\x41\x56\x48\x8D\xAC\x24\x90\x8D\xFF\xFF\xB8\x70\x73\x00\x00", 18);   // 4001c0 as on 1.0.1.2
+    if (ok) {
+        g_piInfoInit = (PiTx1Fn)rel(trash + 0x151); g_piCurEnt = (PiCurEntFn)rel(trash + 0x1c0);
+        g_piTxInit = (PiTx1Fn)rel(trash + 0x1f2); g_piTxBegin = (PiTxBeginFn)rel(trash + 0x202);
+        g_piTxCommit = (PiTx1Fn)rel(trash + 0x2c9); g_piTxAbort = (PiTx1Fn)rel(trash + 0x301); g_piTxFree = (PiTx1Fn)rel(trash + 0x30d);
+        ok = g_piInfoInit && g_piCurEnt && g_piTxInit && g_piTxBegin && g_piTxCommit && g_piTxAbort && g_piTxFree &&
+             !memcmp((uint8_t*)g_piInfoInit, "\x33\xC0\x66\xC7\x01\x00\x00", 7) && !memcmp((uint8_t*)g_piTxInit, "\x33\xD2\x33\xC0\x48\x89\x11", 7);
+    }
+    if (ok && os && !memcmp(os - 7, "\x0F\xB6\x05", 3)) g_piSpawnFlag = os + *(int32_t*)(os - 4);
+    if (ok) {
+        g_piSlotItem = (PiSlotItemFn)slotFn; g_piWriter = (PiWriterFn)wrFn; g_piRemove = (PiRemoveFn)rm; g_piInspect = (PiInspectFn)inspFn;
+        g_piServerOk = hook_calls(inspFn, (void*)&pi_inspect_hook, &inspSite, 1) == 1;
+    }
+    if (uint8_t* tk = find_unique("PiPickupTake", SIG_PI_PICKUP_TAKE)) {
+        uint8_t* site = tk + 0x34; uint8_t* fn = rel(site);
+        if (fn && g_piCurEnt) { g_piTake = (PiTakeFn)fn; if (hook_calls(fn, (void*)&pi_take_hook, &site, 1) != 1) g_piTake = nullptr; }
+    }
+    LOG(.str("place item: client ").str(g_piClientOk ? "ok" : "NOT available").str(", server ").str(g_piServerOk ? "ok" : "NOT available")
+        .str(", pick-up watch ").str(g_piTake ? "ok" : "no").str(", spawn flag ").str(g_piSpawnFlag ? "ok" : "default 0")
+        .str("; key ").i(g_cfg.keyPlaceItem));
 }

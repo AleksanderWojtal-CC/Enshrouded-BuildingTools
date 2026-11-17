@@ -300,6 +300,14 @@ obj.key_mode = Piazzamento oggetti: modalità successiva (singolo, linea, curva,
 obj.key_menu = Piazzamento oggetti: finestra impostazioni
 obj.key_undo = Piazzamento oggetti: annulla (oggetto in mano)
 obj.tool = Linee di oggetti
+obj.key_place_item = Posa un'unità dell'oggetto scelto nella barra rapida dove miri
+obj.hud_place_item = Posa oggetto
+obj.place_item_done = Oggetto posato: la raccolta del gioco (E) lo riprende
+obj.place_item_remote = Posare oggetti funziona per ora solo nel tuo mondo (giocatore singolo o host)
+obj.place_item_failed = Impossibile posare l'oggetto (non è stato tolto nulla)
+obj.place_item_no_template = Non ancora pronto: passa una volta vicino a un oggetto a terra in una rovina, poi riprova
+obj.place_item_no_answer = Il mondo non ha risposto: posare oggetti funziona solo nel tuo mondo
+obj.place_item_unavailable = Posare oggetti non è disponibile con questa versione del gioco
 
 # Blueprints
 bp.tool = Progetti

@@ -300,6 +300,14 @@ obj.key_mode = Stawianie obiektów: następny tryb (pojedynczo, linia, krzywa, o
 obj.key_menu = Stawianie obiektów: okno ustawień
 obj.key_undo = Stawianie obiektów: cofnij (obiekt w ręce)
 obj.tool = Linie obiektów
+obj.key_place_item = Połóż jeden wybrany przedmiot z paska szybkiego dostępu tam, gdzie celujesz
+obj.hud_place_item = Połóż przedmiot
+obj.place_item_done = Przedmiot położony: podniesiesz go z powrotem klawiszem gry (E)
+obj.place_item_remote = Kładzenie przedmiotów działa na razie tylko w twoim własnym świecie (gra solo lub hostowanie)
+obj.place_item_failed = Nie udało się położyć przedmiotu (nic nie zostało zabrane)
+obj.place_item_no_template = Jeszcze niegotowe: przejdź raz obok przedmiotu leżącego w ruinach i spróbuj ponownie
+obj.place_item_no_answer = Świat nie odpowiedział: kładzenie przedmiotów działa tylko w twoim własnym świecie
+obj.place_item_unavailable = Kładzenie przedmiotów nie jest dostępne w tej wersji gry
 
 # Blueprints
 bp.tool = Schematy

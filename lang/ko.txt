@@ -300,6 +300,14 @@ obj.key_mode = 오브젝트 배치: 다음 모드 (단일, 직선, 곡선, 원, 
 obj.key_menu = 오브젝트 배치: 설정 창
 obj.key_undo = 오브젝트 배치: 실행 취소 (오브젝트를 손에 들고)
 obj.tool = 오브젝트 라인
+obj.key_place_item = 단축바에서 선택한 아이템 하나를 조준한 곳에 놓기
+obj.hud_place_item = 아이템 놓기
+obj.place_item_done = 아이템을 놓았습니다: 게임의 줍기(E)로 되찾을 수 있습니다
+obj.place_item_remote = 아이템 놓기는 지금은 자신의 월드(싱글 또는 호스트)에서만 됩니다
+obj.place_item_failed = 아이템을 놓을 수 없습니다(아무것도 가져가지 않았습니다)
+obj.place_item_no_template = 아직 준비되지 않았습니다: 유적에 떨어진 아이템 옆을 한 번 지나간 뒤 다시 시도하세요
+obj.place_item_no_answer = 월드가 응답하지 않았습니다: 아이템 놓기는 자신의 월드에서만 됩니다
+obj.place_item_unavailable = 이 게임 버전에서는 아이템 놓기를 사용할 수 없습니다
 
 # Blueprints
 bp.tool = 설계도

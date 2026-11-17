@@ -300,6 +300,14 @@ obj.key_mode = Nesne yerleştirme: sonraki mod (tekli, çizgi, eğri, daire, kem
 obj.key_menu = Nesne yerleştirme: ayarlar penceresi
 obj.key_undo = Nesne yerleştirme: geri al (nesne elde)
 obj.tool = Nesne çizgileri
+obj.key_place_item = Hızlı çubukta seçili eşyadan birini nişan aldığın yere koy
+obj.hud_place_item = Eşyayı koy
+obj.place_item_done = Eşya kondu: oyunun toplama tuşu (E) onu geri alır
+obj.place_item_remote = Eşya koymak şimdilik yalnızca kendi dünyanda çalışır (tek oyunculu veya sunucu)
+obj.place_item_failed = Eşya konamadı (hiçbir şey alınmadı)
+obj.place_item_no_template = Henüz hazır değil: bir harabede yerde duran bir eşyanın yanından bir kez geç, sonra tekrar dene
+obj.place_item_no_answer = Dünya yanıt vermedi: eşya koymak yalnızca kendi dünyanda çalışır
+obj.place_item_unavailable = Eşya koymak bu oyun sürümünde kullanılamıyor
 
 # Blueprints
 bp.tool = Planlar

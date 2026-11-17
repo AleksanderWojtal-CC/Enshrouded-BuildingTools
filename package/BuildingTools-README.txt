@@ -259,6 +259,19 @@ Exact rotation and nudge (an object in hand; by FreyaFreed, #59)
   nudge moves the clicked points, so the whole line moves (with the reference
   plane Ground the objects stand on the ground, lifted by the up / down nudge).
 
+Place items (test, 0.35.0-dev; your own world: single player or hosting)
+  Select a simple item in the hotbar (a material, resource, food or other
+  consumable) and the text under the crosshair shows "[G] Place item". G puts ONE
+  of it down where you aim (the surface under the crosshair, or in front of you)
+  as the game's own item lying on the ground, with its own model; the game's
+  pick-up (E) takes it back into the inventory. The item is taken through the
+  game's own inventory code and only once the item is in the world. Not for
+  weapons, armour, tools, building materials, objects you place with the hammer
+  anyway, or items with their own data (durability, gems, upgrades). The first
+  time, the mod must have seen the game put an item on the ground (walk past an
+  item lying in a ruin); it remembers that in BuildingTools-PlaceItems.ini. In a
+  world you joined it is refused for now. Key: [Keys] PlaceItem (0 = off).
+
 Tools wheel (hold Caps Lock)
   With the hammer or a building material in hand: a blurred wheel in the middle of the screen, drawn with the game's own wheel.
   Move the mouse towards an option and let go of the key to pick it. A left

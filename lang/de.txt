@@ -300,6 +300,14 @@ obj.key_mode = Objekte platzieren: nächster Modus (einzeln, Linie, Kurve, Kreis
 obj.key_menu = Objekte platzieren: Einstellungsfenster
 obj.key_undo = Objekte platzieren: Rückgängig (Objekt in der Hand)
 obj.tool = Objektlinien
+obj.key_place_item = Einen der gewählten Schnellleisten-Gegenstände dort ablegen, wohin du zielst
+obj.hud_place_item = Gegenstand ablegen
+obj.place_item_done = Gegenstand abgelegt: Das Aufheben des Spiels (E) holt ihn zurück
+obj.place_item_remote = Gegenstände ablegen geht vorerst nur in deiner eigenen Welt (Einzelspieler oder Host)
+obj.place_item_failed = Der Gegenstand konnte nicht abgelegt werden (nichts wurde genommen)
+obj.place_item_no_template = Noch nicht bereit: Geh einmal an einem Gegenstand vorbei, der in einer Ruine liegt, und versuch es erneut
+obj.place_item_no_answer = Die Welt hat nicht geantwortet: Gegenstände ablegen geht nur in deiner eigenen Welt
+obj.place_item_unavailable = Gegenstände ablegen ist mit dieser Spielversion nicht verfügbar
 
 # Blueprints
 bp.tool = Baupläne
