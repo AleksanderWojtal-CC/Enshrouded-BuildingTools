@@ -1717,3 +1717,31 @@ only; untested in game at the time of writing.
   path or hit entity changes (60 lines), and the right mouse button line carries the entity.
 - Still open: the physics query runs on the hand hook's thread; if the deps were never seen
   in a world (no client_cursor run since loading) the voxel ray is used as before.
+
+### 0.35.0-dev9: characters are not an aim
+
+- **dev8 test** (Aleksander, 2026-11-18): placing on tables and other objects works; but
+  sometimes the aim was on his own character and the item landed on top of its head.
+- **a0e0e0's output entry** (offline, exe 5d9ef2f1): +0 = the self argument (r9d, always),
+  +4 = the hit's entity (internal hit +0x6c), +0x40 = internal hit +8, +0xc/+0x18 hit /
+  normal. It drops hits whose entity is self2 ([rsp+0x28]) and, when the mode byte has bit
+  6, hits on entities 1..0x3ff. Reflection names both arguments: the mode byte is
+  `keen::ecs::CollisionCheckFlags` (0 PreferHullIntersection, 1 Moved, 2 SortByDistance =
+  the game's `| 4`, 3 ExclusivelyCheckIgnoreEntity, 4 OnlyPathBlockers, 5 Direction,
+  **6 IgnorePlayers**, 7 IncludeBackfaces), so player entities are ids 1..0x3ff and the list
+  is sorted by distance; the flags dword is a `keen::ecs::ColliderMask` of `ColliderFlags`
+  (0x2009 = World | Solid | Interaction; 2a5b70's 0x30010 = Fluid | Sight | BlockCamera),
+  and entry +0x40 is the hit collider's flags. The head hit was therefore a collider whose
+  entity is not the player entity 0x1 itself (a part or attachment of the character).
+- **dev9**: the mod's physics ray passes mode | 0x40 (IgnorePlayers); each hit is also
+  skipped when its entity is 1..0x3ff (player), its collider has PushOthers (bit 22: the
+  capsule characters push each other with; guess for NPCs / animals / enemies, not seen in a
+  log yet), or it lies in a safety capsule around the own character (0.55 m horizontally from
+  the ray start = camera + view * camera distance, from 1.5 m below to 0.4 m above it). The
+  nearest remaining hit is the aim; none left = voxel ray as before. The game's own cursor
+  ray (src 1) gets the capsule test too and, when on the character, is not used (the hand
+  hook casts). Log: "place item: aim skipped hit on <player|character|own character
+  (capsule)> entity X collider flags Y" (20 lines); Profile line counts skipped hits.
+- To check in game: whether NPCs / animals carry PushOthers (if an item still lands on an
+  NPC, the skipped-hit / hit log lines show its collider flags).
+

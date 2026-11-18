@@ -21,6 +21,9 @@ changelog on Nexus Mods, so keep it short and written for players.
   world's loot setting (before, materials came back multiplied by it). The place mode
   marker no longer costs frames. Aiming at a table, shelf or other object now puts the item
   on it from the moment place mode is on (before, it often went through to the floor behind).
+  Characters are never a place to put an item: aiming past your own character (or another
+  player, an NPC, an animal or an enemy) now puts the item on what is behind it, not on
+  top of the character's head.
 
 ## 0.34.0
 

@@ -356,6 +356,39 @@ static void pi_phys_seen(const uint8_t* q, uint8_t* sys) {
         LOG(.str("place item: physics ray from the game's cursor: world ").x((uint64_t)p.world).str(" player entity ").x(p.self)
             .str(" flags ").x(p.flags).str(" mode ").x(p.mode).str(" (query mode ").u(q[3]).c(')'));
 }
+// dev9 (dev8 test: the aim sometimes hit the own character and the item landed on its head).
+// a0e0e0 fills entry +0 with the self argument and +4 with the hit's entity, +0x40 with the hit
+// collider's flags (keen::ecs::ColliderFlags bits; 2a5b70 tests Fluid | Sight | BlockCamera). The
+// game skips the self entity itself, so the head hit was a collider of the character that is not
+// the player entity's own (a part / attachment). Characters are now left out three ways:
+//  - IgnorePlayers in the query mode (the game's own filter: entity ids 1..0x3ff) and the same test
+//    here on the hit entity;
+//  - colliders with PushOthers (bit 22): the capsule characters push each other with (NPCs,
+//    animals, enemies); placeable objects do not push;
+//  - a safety capsule around the own character: the ray starts at the camera's look-at point
+//    (camera + view * camera distance, the character's upper body, as vkdraw draws it), and any hit
+//    within 0.55 m of it horizontally, from 0.2 m above the feet (1.5 m below that point) to 0.4 m
+//    above it, is taken for the character.
+// The nearest remaining hit is the aim. Skipped hits are logged (20 lines) with their flags.
+static const uint32_t kPiIgnorePlayers = 0x40;
+static const uint32_t kPiColPushOthers = 1u << 22;
+static const char* pi_char_hit(uint32_t ent, uint32_t colFlags, const float* h, const float* look) {
+    if (ent >= 1 && ent <= 0x3ff) return "player";
+    if (colFlags & kPiColPushOthers) return "character";
+    if (look) {
+        const float dx = h[0] - look[0], dz = h[2] - look[2], dy = h[1] - look[1];
+        if (dx * dx + dz * dz < 0.55f * 0.55f && dy > -1.5f && dy < 0.4f) return "own character (capsule)";
+    }
+    return nullptr;
+}
+static volatile LONG g_piSkipLogs = 0;
+static LONG g_piCharSkips = 0;
+static void pi_log_skip(const char* why, uint32_t ent, uint32_t colFlags, const float* h, float d2) {
+    g_piCharSkips++;
+    if (InterlockedIncrement(&g_piSkipLogs) > 20) return;
+    LOG(.str("place item: aim skipped hit on ").str(why).str(" entity ").x(ent).str(" collider flags ").x(colFlags)
+        .str(" at (").f(h[0], 2).c(',').f(h[1], 2).c(',').f(h[2], 2).str(") ").f(core::core_sqrt(d2), 2).str(" m from the ray start"));
+}
 // -1 not available (no cursor run seen in this world yet), 0 no hit, 1 hit (out filled, src 3)
 static uint64_t g_piPhysPick = 0, g_piPhysCount = 0; static bool g_piPhysFirstNearest = true;
 static int pi_phys_cast(const int64_t* cam, const double* fwd, double range, PiAim* out, uint32_t* hitEnt) {
@@ -386,7 +419,9 @@ static int pi_phys_cast(const int64_t* cam, const double* fwd, double range, PiA
         ray[a] = (float)(c + fwd[a] * camDist);
         ray[4 + a] = (float)(c + fwd[a] * range);
     }
-    PROF_VCALL(PF_PIAIM_G, g_piPhysRay(&l, p.world, ray, p.self, p.self, p.flags, p.mode));
+    // dev9: mode bit 6 = CollisionCheckFlag IgnorePlayers (reflection: keen::ecs::CollisionCheckFlag,
+    // bit 2 SortByDistance is the | 4): a0e0e0 then drops hits on entities 1..0x3ff, the players
+    PROF_VCALL(PF_PIAIM_G, g_piPhysRay(&l, p.world, ray, p.self, p.self, p.flags, (uint32_t)(p.mode | kPiIgnorePlayers)));
     int r = 0;
     if (l.count && l.data) {
         // dev8: 28caa0 takes entry 0; whether a0e090 sorts its list is not proven, so the nearest
@@ -401,6 +436,10 @@ static int pi_phys_cast(const int64_t* cam, const double* fwd, double range, PiA
             if (k == 0) d0 = dd;
             const uint32_t c0 = *(const uint32_t*)c, c1 = *(const uint32_t*)(c + 4);
             if (c0 == p.self && c1 == p.self) continue;      // the player itself (a0e090 should skip it already)
+            // dev9: never on a character (own head, other players, NPCs, animals, enemies)
+            const uint32_t he = c0 == p.self ? c1 : c0, cf = *(const uint32_t*)(c + 0x40);
+            const char* why = pi_char_hit(he, cf, hh, ray);
+            if (why) { pi_log_skip(why, he, cf, hh, dd); continue; }
             if (!e || dd < bestD) { e = c; best = k; bestD = dd; }
         }
         g_piPhysPick = best; g_piPhysCount = l.count; g_piPhysFirstNearest = !e || best == 0 || !(d0 >= 0.f) || d0 <= bestD;
@@ -457,7 +496,22 @@ static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, uint8_t* sys, c
     }
     a.dist = finite ? core::core_sqrt((float)d2) : -1.0;
     a.ok = a.status == 0 && finite && (h[0] != 0.f || h[1] != 0.f || h[2] != 0.f) && a.dist <= kPiRange;
-    a.tick = now; a.src = 1;
+    bool onChar = false;
+    if (a.ok && readable(sys + 0x658, 0x24)) {           // dev9: the game's cursor ray on the own character: not an aim
+        const float* r = (const float*)(sys + 0x658);
+        const float x = r[0], y = r[1], z = r[2], w = r[3];
+        const float fw[3] = { 2.f * (x * z + w * y), 2.f * (y * z - w * x), 1.f - 2.f * (x * x + y * y) };
+        const float cd = *(const float*)(sys + 0x678);
+        if (cd >= 0.f && cd < 50.f) {
+            float look[3];
+            for (int k = 0; k < 3; k++) look[k] = (float)((double)cam[k] / core::kFix) + fw[k] * cd;
+            if (const char* why = pi_char_hit(0, 0, h, look)) {
+                float d2 = 0.f; for (int k = 0; k < 3; k++) { const float v = h[k] - look[k]; d2 += v * v; }
+                pi_log_skip(why, 0, 0, h, d2); a.ok = false; onChar = true;
+            }
+        }
+    }
+    a.tick = now; a.src = onChar ? 0 : 1;                // 0: the hand hook casts its own ray instead
     g_piAim = a;
     if (InterlockedIncrement(&g_piAimLogs) <= 4) {      // the first few, to check the layout in the next test
         Buf l; l.str("place item: aim ray status ").u(a.status).str(" hit (").f(h[0], 3).c(',').f(h[1], 3).c(',').f(h[2], 3).str(") normal (")
@@ -657,9 +711,9 @@ static void pi_aim_frame() {
     static DWORD statTick = 0;
     if (g_prof && now - statTick > 10000) {
         if (statTick) LOG(.str("place item: aim in 10 s: ").i(g_piPhysCasts).str(" physics rays (").i(g_piPhysHits).str(" hits, ").i(g_piPhysObj)
-            .str(" on objects), ").i(g_piCasts).str(" voxel rays cast, ").i(g_piSkips).str(" frames kept the last aim (camera still), ")
+            .str(" on objects, ").i(g_piCharSkips).str(" character hits skipped), ").i(g_piCasts).str(" voxel rays cast, ").i(g_piSkips).str(" frames kept the last aim (camera still), ")
             .i(g_piCols).str(" voxel columns read"));
-        statTick = now; g_piCasts = g_piSkips = g_piCols = g_piPhysCasts = g_piPhysHits = g_piPhysObj = 0;
+        statTick = now; g_piCasts = g_piSkips = g_piCols = g_piPhysCasts = g_piPhysHits = g_piPhysObj = g_piCharSkips = 0;
     }
     InterlockedExchange(&busy, 0);
 }
