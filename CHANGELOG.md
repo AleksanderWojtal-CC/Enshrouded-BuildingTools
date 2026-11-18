@@ -17,6 +17,9 @@ changelog on Nexus Mods, so keep it short and written for players.
   block under the crosshair within 12 m of the camera (objects such as tables are looked
   through for now). With no ground or block within reach nothing is placed and a message
   says so. In a world you joined it is refused for now.
+  Picking a placed item up gives back exactly the one that was placed, whatever the
+  world's loot setting (before, materials came back multiplied by it). The place mode
+  marker no longer costs frames.
 
 ## 0.34.0
 

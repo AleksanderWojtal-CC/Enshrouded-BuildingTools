@@ -1607,3 +1607,37 @@ only; untested in game at the time of writing.
   instance read (3853c0 at 2b443f, every frame) shows another item or slot, with a menu, the
   object window, the mod off or a non-HUD screen. The aim ray and the marker run only in
   place mode.
+
+### 0.35.0-dev6: the loot multiplier on pick-up, aim cost
+
+- **dev5 test** (Aleksander, 2026-11-18): placing works (one taken, the item lies there with
+  its model), but picking it up with E gave 2 in a world with a higher loot setting:
+  duplication. And the marker in place mode cost many frames.
+- **Where it scales**: the pick-up grant 3fbd70 (called by loot_pickup_item 407f00 at 408172;
+  the in-range pick-up 3fba4c has the same code at 3fbb7c..3fbbb3; 400c61 also calls 3ca880 and 3c9ff0):
+  `xmm6 = e9a1e0([arg5])` (= `[[x]+0x90]+0x38`, a float world setting: the loot / yield
+  multiplier), `amount = PickupItem+0x1a`, and when **3ca880(ItemInfo+0xcc category)** is true
+  (`(cat-6) & ~3 == 0 && cat != 7`: BuildTools 6, Ammunition 8, Materials 9; Consumables 7 and
+  everything else are not scaled) `amount = 3c9ff0(rng, amount, mult, maxStack +0x14)`:
+  amount * mult, rounded at random (the fraction is the chance of one more), **then clamped
+  to at least 1** (3ca095 `cmp eax,1; jae; mov eax,1`) and at most maxStack. The result goes
+  to 412460 as the count to add; the pickup is destroyed only when something was added
+  (out+8, the count not added, differs from it). No PickupItem field or flag skips the
+  scaling: 3c81e0 (item instance from the PickupItem) and pickup_item_setup 4092d0 do not
+  read the amount.
+- **dev6 fix, no tracking**: a placed pickup of a scaled category gets **amount 0**: 0 * any
+  multiplier = 0 -> clamped to exactly 1. Other categories keep amount 1 (not scaled; an
+  amount of 0 there would add nothing and the pickup would stay). The amount is saved with
+  the entity, so this holds after save/reload and even without the mod. The mod checks the
+  grant's code at start (bytes at 3fbd70+0x27d/+0x289/+0x296/+0x2b4, 3ca880, e9a1e0, the clamp
+  in 3c9ff0); if it differs, the server refuses every placement (log "loot multiplier code
+  NOT as checked"). The take hook reads the multiplier from its 5th argument and logs
+  "pick-up gives 1 (multiplier M)" for amount-0 pickups; the server logs the same with the
+  category when placing. Pickups placed by dev5 (amount 1) still give the scaled amount.
+- **Aim cost**: dev5 called readable_len (VirtualQuery, about 1 ms here) for every voxel
+  column it read, up to 32 a frame, cast again every frame and kept columns 1.5 s. dev6
+  checks the world once per cast with the page-cached readable(), casts again only when the
+  render camera moved > 1 cm or turned (quaternion component > 0.001) or 250 ms passed, reads
+  at most 6 new columns a frame (the last marker stays while a cast is incomplete) and keeps
+  columns 5 s. Profile=1: slots "place aim" / "game:place aim" (the voxel query) and a
+  "place item: aim in 10 s" line (casts, frames that kept the aim, columns read).

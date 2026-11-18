@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.0-dev5"
+#define MOD_VERSION "0.35.0-dev6"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -93,13 +93,13 @@ enum ProfId {
     PF_HOVER, PF_HOVER_G, PF_OCC, PF_STOCKS, PF_STOCKS_G, PF_STOCKFIN, PF_STOCKFIN_G, PF_CSTOCK, PF_CSTOCK_G,
     PF_CHEST, PF_CHEST_G, PF_SCOUNT, PF_MISSING, PF_MISSING_G, PF_CXF, PF_CXF_G, PF_PLAYUI, PF_PLAYUI_G,
     PF_MODSCR, PF_HUDROW, PF_HUDROW_G, PF_HUDFIN, PF_HUDFIN_G, PF_INPUT, PF_INPUT_G, PF_ZONEVIS, PF_DEPS, PF_DEPS_G,
-    PF_VKDRAW, PF_VQ, PF_BASEAT, PF_CQUERY, PF_CQUERY_G, PF_BMODE, PF_BMODE_G, PF_HUD, PF_HUD_G, PF_N };
+    PF_VKDRAW, PF_VQ, PF_BASEAT, PF_CQUERY, PF_CQUERY_G, PF_BMODE, PF_BMODE_G, PF_HUD, PF_HUD_G, PF_PIAIM, PF_PIAIM_G, PF_N };
 static const char* const kProfName[PF_N] = {
     "hover", "game:hover", "block bits", "picker lists", "game:picker lists", "picker final", "game:picker final",
     "chest stock", "game:chest stock", "chest list", "game:chest list", "server stock check", "material check",
     "game:material check", "cursor", "game:cursor", "play ui", "game:play ui", "menu screen", "hud row", "game:hud row",
     "hud box", "game:hud box", "input", "game:input", "zone box", "deps", "game:deps", "vulkan box", "(memory checks)", "game:base lookup", "object cursor",
-    "game:object cursor", "build mode", "game:build mode", "hud", "game:hud" };
+    "game:object cursor", "build mode", "game:build mode", "hud", "game:hud", "place aim", "game:place aim" };
 static volatile LONG g_prof = 0;
 static volatile LONG64 g_pfTicks[PF_N];
 static volatile LONG g_pfCalls[PF_N];

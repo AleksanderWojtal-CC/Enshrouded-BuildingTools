@@ -213,6 +213,25 @@ static PiTx1Fn      g_piInfoInit = nullptr, g_piTxInit = nullptr, g_piTxCommit =
 static PiTxBeginFn  g_piTxBegin = nullptr;
 static PiRemoveFn   g_piRemove = nullptr;
 static PiTakeFn     g_piTake = nullptr;
+// dev6: the loot multiplier. The pick-up grant 3fbd70 (both the E pick-up 407f00 and the in-range
+// one 3fba4c do the same) reads PickupItem.amount (+0x1a) and, when 3ca880(ItemInfo.category) says the
+// category is scaled (BuildTools 6, Ammunition 8, Materials 9), replaces it with
+// 3c9ff0(rng, amount, multiplier, maxStack): amount * multiplier rounded at random, at least 1, at most
+// a stack. The multiplier is the world setting e9a1e0(x) = [[x]+0x90]+0x38 (float), x = the grant's
+// 5th argument. No flag skips it. So a placed pickup of a scaled category gets amount 0: 0 * any
+// multiplier = 0 -> clamped to exactly 1, by the game itself, after save/reload and without the mod.
+// Other categories are not scaled and keep amount 1 (an amount of 0 there would give nothing).
+typedef bool (*PiScaledFn)(uint8_t category);
+static PiScaledFn g_piScaled = nullptr;              // 3ca880, checked together with the grant's code
+static bool g_piAmountOk = false;                    // the grant scales as above: placing is safe
+static void* volatile g_piLootSrc = nullptr;         // [5th argument] of the last grant: its +0x90 -> +0x38 is the multiplier
+static bool pi_loot_mult(float* m) {
+    uint8_t* x = (uint8_t*)g_piLootSrc;
+    uint8_t* s = x && readable(x + 0x90, 8) ? *(uint8_t**)(x + 0x90) : nullptr;
+    if (!s || !readable(s + 0x38, 4)) return false;
+    *m = *(float*)(s + 0x38);
+    return *m == *m;
+}
 static const uint8_t* g_piSpawnFlag = nullptr;     // the global byte both game spawns pass last
 static bool g_piClientOk = false, g_piServerOk = false;
 
@@ -322,9 +341,18 @@ static bool pi_aim_ok(PiAim* out) { const PiAim a = g_piAim; if (out) *out = a; 
 // query (one column of 48 voxels per (x, z), cached), from the hand hook (client_cycle_inventory_stock
 // runs every frame). Objects (props) are not voxels: the ray goes through them. The game's ray, when it
 // did run in the last 100 ms, is used as before.
+// dev6 (FPS): dev5 checked the voxel world with readable_len (VirtualQuery, about 1 ms in this
+// process) for every column it read, up to 32 columns a frame, recast every frame and forgot columns
+// after 1.5 s: in place mode that was tens of ms a frame. Now: the world is checked once per cast with
+// the page-cached readable(), the ray is cast again only when the camera moved or turned (else the last
+// aim is kept, refreshed every 250 ms for edits), at most kPiColsPerFrame new columns a frame, columns
+// kept 5 s. [Debug] Profile=1: "place aim" / "game:place aim" slots and a "place item: aim" line.
+static const int kPiColsPerFrame = 6;
 struct PiCol { int32_t vx, vz, v0; DWORD tick; uint64_t bits; };
 static PiCol g_piCol[1024];
 static int g_piColBudget = 0;
+static void* g_piW0 = nullptr; static void* g_piW1 = nullptr;     // the voxel world of this cast
+static LONG g_piCasts = 0, g_piSkips = 0, g_piCols = 0;
 static int pi_vox_solid(int64_t x, int64_t y, int64_t z) {
     if (x < 0 || z < 0 || y < 24 || x > 0x7fffffff || z > 0x7fffffff || y > 0x7fffffff) return 0;
     const int32_t vx = (int32_t)x, vz = (int32_t)z, vy = (int32_t)y;
@@ -332,12 +360,10 @@ static int pi_vox_solid(int64_t x, int64_t y, int64_t z) {
     const uint32_t h = ((uint32_t)vx * 73856093u ^ (uint32_t)vz * 19349663u ^ (uint32_t)v0 * 83492791u) & 1023;
     PiCol& c = g_piCol[h];
     const DWORD now = GetTickCount();
-    if (!(c.tick && c.vx == vx && c.vz == vz && c.v0 == v0 && now - c.tick < 1500)) {
-        void* world = g_objWorld;
-        if (g_piColBudget <= 0 || !g_voxQuery || !world || readable_len(world, 16) < 16) return -1;
-        void* w0 = ((void**)world)[0]; void* w1 = ((void**)world)[1];
-        if (!w0 || !w1) return -1;
-        g_piColBudget--;
+    if (!(c.tick && c.vx == vx && c.vz == vz && c.v0 == v0 && now - c.tick < 5000)) {
+        void* w0 = g_piW0; void* w1 = g_piW1;
+        if (g_piColBudget <= 0 || !g_voxQuery || !w0 || !w1) return -1;
+        g_piColBudget--; g_piCols++;
         static uint8_t ones[48];
         static int32_t hits[48][3];
         if (!ones[0]) memset(ones, 1, sizeof ones);
@@ -347,7 +373,7 @@ static int pi_vox_solid(int64_t x, int64_t y, int64_t z) {
         q.pos[0] = vx; q.pos[1] = v0; q.pos[2] = vz;
         for (int a = 0; a < 3; a++) { q.axis[a] = (uint32_t)a; q.pos3[a] = 1; }
         VoxList list = { hits, 0, 48, nullptr, 0 };
-        g_voxQuery(&list, w0, w1, &q);
+        PROF_VCALL(PF_PIAIM_G, g_voxQuery(&list, w0, w1, &q));
         uint64_t bits = 0; const uint64_t nh = list.count < 48 ? list.count : 48;
         for (uint64_t k = 0; k < nh; k++) {
             const int d = hits[k][1] - v0;
@@ -363,8 +389,10 @@ static void pi_aim_frame() {
     const DWORD now = GetTickCount();
     if (now - last < 8 || !g_piMode || !pi_available()) return;
     if (InterlockedExchange(&busy, 1)) return;
+    PROF(PF_PIAIM);
     last = now;
     const PiAim prev = g_piAim;
+    static int64_t castCam[3]; static float castRot[4]; static DWORD castTick = 0; static bool castDone = false;
     static int lastWhy = -1;
     int why = 0;                                          // why there is no voxel ray (logged once per reason)
     if (prev.src == 1 && now - prev.tick < 100) why = -1; // the game's own ray is live: keep it
@@ -382,13 +410,42 @@ static void pi_aim_frame() {
         const float x = q[0], y = q[1], z = q[2], w = q[3];
         double fwd[3] = { 2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y) };
         const double fl = core::core_sqrt((float)(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]));
+        // the same view as the last complete cast (under 1 cm, about 0.1 degree) and fresh: keep its aim
+        bool same = castDone && prev.src == 2 && now - castTick < 250;
+        if (same) for (int a = 0; a < 3; a++) {
+            const int64_t dd = cam[a] - castCam[a];
+            if (dd > (int64_t)(0.01 * core::kFix) || dd < -(int64_t)(0.01 * core::kFix)) same = false;
+        }
+        if (same) for (int a = 0; a < 4; a++) { const float dq = q[a] - castRot[a]; if (dq > 0.001f || dq < -0.001f) same = false; }
+        void* world = g_objWorld;
         if (!ok || !(fl > 0.5 && fl < 1.5)) why = 4;
+        else if (same) {
+            g_piSkips++;
+            PiAim a = prev; a.tick = now; g_piAim = a;
+            if (a.ok && g_cfg.drawBox) {
+                int64_t m[3];
+                for (int k = 0; k < 3; k++) m[k] = a.hit[k] + (int64_t)((double)a.nrm[k] * 0.05 * core::kFix);
+                set_item_mark(m);
+            }
+        } else if (!readable(world, 16) || !((void**)world)[0] || !((void**)world)[1]) why = 2;
         else {
+            g_piW0 = ((void**)world)[0]; g_piW1 = ((void**)world)[1];
+            g_piCasts++;
             for (int a = 0; a < 3; a++) fwd[a] /= fl;
             double o[3], hit[3], dist = 0; int nrm[3];
             for (int a = 0; a < 3; a++) o[a] = (double)cam[a] / core::kFix;
-            g_piColBudget = 32;
+            g_piColBudget = kPiColsPerFrame;
             const int r = core::voxel_ray(o, fwd, 0.5, 0.3, kPiRange, pi_vox_solid, hit, nrm, &dist);
+            castDone = r >= 0;
+            if (r >= 0) { memcpy(castCam, cam, 24); memcpy(castRot, q, 16); castTick = now; }
+            else if (prev.src == 2 && prev.ok && now - prev.tick < 400) {   // columns still to read: keep the last marker meanwhile
+                PiAim a = prev; a.tick = now; g_piAim = a;
+                if (g_cfg.drawBox) {
+                    int64_t m[3];
+                    for (int k = 0; k < 3; k++) m[k] = a.hit[k] + (int64_t)((double)a.nrm[k] * 0.05 * core::kFix);
+                    set_item_mark(m);
+                }
+            }
             if (r >= 0) {                                     // r < 0: columns still to read, next frame
                 PiAim a = {};
                 a.src = 2; a.tick = now; a.status = r == 1 ? 0 : 1; a.ok = r == 1; a.dist = r == 1 ? dist : -1.0;
@@ -411,6 +468,12 @@ static void pi_aim_frame() {
         LOG(.str("place item: no aim this frame: ").str(txt[why]));
     }
     if (why >= 0) lastWhy = why;
+    static DWORD statTick = 0;
+    if (g_prof && now - statTick > 10000) {
+        if (statTick) LOG(.str("place item: aim in 10 s: ").i(g_piCasts).str(" rays cast, ").i(g_piSkips).str(" frames kept the last aim (camera still), ")
+            .i(g_piCols).str(" voxel columns read"));
+        statTick = now; g_piCasts = g_piSkips = g_piCols = 0;
+    }
     InterlockedExchange(&busy, 0);
 }
 static int64_t g_piPos[3]; static float g_piRot[4];  // the spawn transform of the current request
@@ -668,7 +731,8 @@ static void pi_server_place(uint8_t* act, uint8_t* ctx) {
     const uint8_t* it = item ? g_piItemById(item, reg) : nullptr;
     const char* why = pi_why_not(it, pide);
     uint8_t tpl[16]; const char* how = "";
-    if (item != req.item) LOG(.str("place item: the slot holds item ").u(item).str(", not ").u(req.item).str(": nothing done"));
+    if (!g_piAmountOk) LOG(.str("place item: refused, the game's pick-up code is not the one checked (the loot multiplier could duplicate the item): nothing done"));
+    else if (item != req.item) LOG(.str("place item: the slot holds item ").u(item).str(", not ").u(req.item).str(": nothing done"));
     else if (why) LOG(.str("place item: item ").u(item).str(" refused on the server: ").str(why));
     else if (!pi_item_template(it, reg, tpl, &how)) {
         result = -2;
@@ -695,6 +759,16 @@ static void pi_server_place(uint8_t* act, uint8_t* ctx) {
         // entity has none. dev4 passed the hotbar slot's container 0x2fc6 -> status 22 every time. The
         // game's own calls pass 9bf9e0(sys) (2252a0 -> 411360) or tx+0xe0 = info+0xc8 (PayCost 3f89e0).
         alignas(16) uint8_t out[0x10] = {};
+        const uint8_t cat = it[0xcc];
+        const bool scaled = g_piScaled(cat);
+        const uint16_t amount = scaled ? 0 : 1;      // see g_piScaled: either way the pick-up gives exactly 1
+        {
+            float m = 0; const bool mk = pi_loot_mult(&m);
+            Buf l; l.str("place item: pick-up gives 1 (multiplier ");
+            if (mk) l.f(m, 2); else l.str("not read yet");
+            l.str(", category ").u(cat).str(scaled ? " scaled by it: pickup amount 0, which the game turns into exactly 1)" : " not scaled: pickup amount 1)");
+            log_line(l);
+        }
         const uint32_t owner = player ? player : *(uint32_t*)(g_piTx + 0xe0);
         g_piRemove(out, g_piTx, owner, item, 1);
         const bool took = out[0] == 0 && *(uint32_t*)(out + 8) == 0;
@@ -708,7 +782,7 @@ static void pi_server_place(uint8_t* act, uint8_t* ctx) {
             alignas(8) uint8_t pick[0x1c] = {};
             *(uint32_t*)pick = item;
             pick[0x18] = it[0x17];                                 // rarity
-            *(uint16_t*)(pick + 0x1a) = 1;
+            *(uint16_t*)(pick + 0x1a) = amount;
             alignas(8) uint8_t tag[8] = {};
             PiSpawnEntry e[3] = { { kHashCurrentTransform, 0, xf, 0x38 }, { kHashPickupItem, 0, pick, 0x1c }, { kHashPickupModelSetup, 0, tag, 1 } };
             PiSpawnList list = { e, 3 };
@@ -747,7 +821,19 @@ static uint64_t pi_take_hook(uint64_t out, uint64_t sys, uint64_t a, uint64_t b,
     alignas(16) uint8_t tmp[16] = {};
     uint32_t* cur = sys ? g_piCurEnt((void*)sys, tmp) : nullptr;
     const uint32_t ent = cur && readable(cur, 4) ? *cur : 0;
+    if (c && readable((void*)c, 8)) g_piLootSrc = *(void**)c;          // the multiplier's settings (see g_piScaled)
+    // the pickup's PickupItem (a = the grant's 3rd argument, +8): amount 0 = placed by the mod (dev6)
+    const uint8_t* pk = a && readable((void*)(a + 8), 8) ? *(const uint8_t**)(a + 8) : nullptr;
+    const bool pkOk = pk && readable(pk, 0x1c);
+    const uint32_t pkItem = pkOk ? *(const uint32_t*)pk : 0; const uint16_t pkAmount = pkOk ? *(const uint16_t*)(pk + 0x1a) : 0xffff;
     uint64_t r = g_piTake(out, sys, a, b, c, d, e, f);
+    if (pkOk && pkAmount == 0) {
+        float m = 0; const bool mk = pi_loot_mult(&m);
+        Buf l; l.str("place item: pick-up gives 1 (multiplier ");
+        if (mk) l.f(m, 2); else l.c('?');
+        l.str("): placed pickup ").x(ent).str(" item ").u(pkItem).str(" amount 0, result ").u(out && readable((void*)out, 1) ? *(uint8_t*)out : 255);
+        log_line(l);
+    }
     bool ours = false;
     for (int i = 0; i < g_piPlacedN; i++) if (g_piPlacedList[i].entity == ent) {
         ours = true;
@@ -798,8 +884,18 @@ static void install_place_item_tool() {
     if (uint8_t* tk = find_unique("PiPickupTake", SIG_PI_PICKUP_TAKE)) {
         uint8_t* site = tk + 0x34; uint8_t* fn = rel(site);
         if (fn && g_piCurEnt) { g_piTake = (PiTakeFn)fn; if (hook_calls(fn, (void*)&pi_take_hook, &site, 1) != 1) g_piTake = nullptr; }
+        // dev6: the grant 3fbd70 as on 1.0.1.2: e9a1e0 (multiplier) at +0x27d, category + amount, 3ca880 at
+        // +0x296, 3c9ff0 at +0x2b4 with its "at least 1" clamp (+0xa5)
+        uint8_t* scl = fn ? rel(fn + 0x296) : nullptr, *mul = fn ? rel(fn + 0x27d) : nullptr, *rnd = fn ? rel(fn + 0x2b4) : nullptr;
+        g_piAmountOk = fn && scl && mul && rnd &&
+            !memcmp(fn + 0x289, "\x41\x0F\xB6\x8D\xCC\x00\x00\x00\x44\x0F\xB7\x60\x1A", 13) &&
+            !memcmp(scl, "\x8D\x41\xFA\xA8\xFC\x75\x08\x80\xF9\x07\x74\x03\xB0\x01\xC3", 15) &&
+            !memcmp(mul, "\x48\x8B\x81\x90\x00\x00\x00\xF3\x0F\x10\x40\x38\xC3", 13) &&
+            !memcmp(rnd, "\x48\x89\x5C\x24\x08\x0F\x57\xC9", 8) &&
+            !memcmp(rnd + 0xa5, "\x83\xF8\x01\x73\x0B\xB8\x01\x00\x00\x00", 10);
+        if (g_piAmountOk) g_piScaled = (PiScaledFn)scl;
     }
     LOG(.str("place item: client ").str(g_piClientOk ? "ok" : "NOT available").str(", server ").str(g_piServerOk ? "ok" : "NOT available")
-        .str(", pick-up watch ").str(g_piTake ? "ok" : "no").str(", spawn flag ").str(g_piSpawnFlag ? "ok" : "default 0")
+        .str(", pick-up watch ").str(g_piTake ? "ok" : "no").str(", loot multiplier code ").str(g_piAmountOk ? "ok" : "NOT as checked (placing refused)").str(", spawn flag ").str(g_piSpawnFlag ? "ok" : "default 0")
         .str("; key ").i(g_cfg.keyPlaceItem));
 }
