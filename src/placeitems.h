@@ -288,14 +288,96 @@ static volatile LONG g_piResult = 0;                 // server -> client: 1 plac
 // (query mode 0), and the game shows no crosshair, so the mod draws a marker at that hit and places
 // the item there. No hit within kPiRange of the camera: no marker, the key refuses.
 static const double kPiRange = 12.0;                 // metres from the camera
-struct PiAim { int64_t hit[3]; float nrm[3]; double dist; uint8_t status, ok, src; DWORD tick; };   // src 1 game ray, 2 voxel ray
-static const char* pi_aim_src(const PiAim& a) { return a.src == 1 ? "game ray" : a.src == 2 ? "voxel ray" : "no ray"; }
+struct PiAim { int64_t hit[3]; float nrm[3]; double dist; uint8_t status, ok, src; DWORD tick; uint32_t ent; };   // src 1 game ray, 2 voxel ray, 3 physics ray (dev7)
+static const char* pi_aim_src(const PiAim& a) { return a.src == 1 ? "game ray" : a.src == 2 ? "voxel ray" : a.src == 3 ? (a.ent ? "physics ray (object)" : "physics ray (voxel)") : "no ray"; }
 static PiAim g_piAim;
 static volatile LONG g_piAimLogs = 0;
 static bool pi_available();
 static void set_item_mark(const int64_t* p);          // vkdraw.h
+// dev7: the game's physics ray, the one 28caa0 casts (it hits objects: tables, shelves, plates ...).
+// 28caa0 (mode != 5) calls a0e090(list, [deps+0x198] physics world, ray {float start[3], pad,
+// float end[3], pad} in world metres (16-aligned), [deps+0x5c8] = the player's own entity (left out),
+// the same again, flags [query+8] (| bit 14 when [deps+0x5b0] & 4 and bit 13), byte [query+0xc] | 4).
+// The list: {data, count, capacity, grow fn (28afa0), allocator} with 0x40 entries of 0x68 inline; a
+// list that grew is freed with 89c600(allocator & ~1, data). Entry: +0 / +4 entity ids (2a5b70 takes
+// +4 when +0 is the caller's own), +0xc float hit[3], +0x18 float normal[3], +0x40 flags. client_cursor
+// runs only for a frame or two after a hand change with a material in hand, so the mod keeps what it
+// needs from that run (the physics world, the player entity, the flags) and casts the ray itself, with
+// the voxel world of that run as the check that the world is still the same one.
+typedef void (*PiPhysRayFn)(void* list, void* world, const float* ray, uint32_t self, uint32_t self2, uint32_t flags, uint32_t mode);
+typedef void (*PiPhysFreeFn)(uint64_t alloc, void* data);
+static PiPhysRayFn g_piPhysRay = nullptr;
+static PiPhysFreeFn g_piPhysFree = nullptr;
+static void* g_piPhysGrow = nullptr;
+struct PiPhys { void* world; void* voxWorld; uint32_t self, flags; uint8_t mode; DWORD tick; };
+static PiPhys g_piPhys;                              // written by client_cursor's thread, read by the hand hook's
+static volatile LONG g_piPhysSeq = 0;               // seqlock: odd while written
+static volatile LONG g_piPhysLogs = 0, g_piPhysHitLogs = 0;
+static void pi_phys_seen(const uint8_t* q, uint8_t* sys) {
+    if (!g_piPhysRay || !q || !sys || q[3] == 5 || !readable(sys + 0x198, 8) || !readable(sys + 0x5b0, 0x20) || !readable(q, 0x10)) return;
+    void* w = *(void**)(sys + 0x198);
+    if (!w || !readable(w, 0x1a8)) return;
+    PiPhys p = {};
+    p.world = w; p.voxWorld = g_objWorld; p.self = *(const uint32_t*)(sys + 0x5c8);
+    p.flags = *(const uint32_t*)(q + 8);
+    if ((sys[0x5b0] & 4) && (p.flags & (1u << 13))) p.flags |= 1u << 14;
+    p.mode = (uint8_t)(q[0xc] | 4); p.tick = GetTickCount();
+    const bool changed = p.world != g_piPhys.world || p.self != g_piPhys.self || p.flags != g_piPhys.flags || p.mode != g_piPhys.mode;
+    InterlockedIncrement(&g_piPhysSeq); g_piPhys = p; InterlockedIncrement(&g_piPhysSeq);
+    if (changed && InterlockedIncrement(&g_piPhysLogs) <= 8)
+        LOG(.str("place item: physics ray from the game's cursor: world ").x((uint64_t)p.world).str(" player entity ").x(p.self)
+            .str(" flags ").x(p.flags).str(" mode ").x(p.mode).str(" (query mode ").u(q[3]).c(')'));
+}
+// -1 not available (no cursor run seen in this world yet), 0 no hit, 1 hit (out filled, src 3)
+static int pi_phys_cast(const int64_t* cam, const double* fwd, double range, PiAim* out, uint32_t* hitEnt) {
+    PiPhys p; bool ok = false;
+    for (int tries = 0; tries < 4 && !ok; tries++) { const LONG s0 = g_piPhysSeq; if (s0 & 1) continue; p = g_piPhys; ok = g_piPhysSeq == s0; }
+    if (!ok || !p.world || !g_piPhysRay || !g_piPhysGrow || !g_piPhysFree || p.voxWorld != g_objWorld) return -1;
+    struct alignas(16) List { uint8_t* data; uint64_t count, cap; void* grow; uint64_t alloc; uint8_t pad[8]; uint8_t inl[0x40 * 0x68]; };
+    static List l;                                     // 6.7 KB, not on the game's stack; one caller (pi_aim_frame, busy flag)
+    l.data = l.inl; l.count = 0; l.cap = 0x40; l.grow = g_piPhysGrow; l.alloc = 0;
+    alignas(16) float ray[8] = {};
+    const double camDist = g_camDist;                  // the game starts its ray at the character, camDist along the view
+    for (int a = 0; a < 3; a++) {
+        const double c = (double)cam[a] / core::kFix;
+        ray[a] = (float)(c + fwd[a] * camDist);
+        ray[4 + a] = (float)(c + fwd[a] * range);
+    }
+    PROF_VCALL(PF_PIAIM_G, g_piPhysRay(&l, p.world, ray, p.self, p.self, p.flags, p.mode));
+    int r = 0;
+    if (l.count && l.data) {
+        const uint8_t* e = l.data;                     // the first (nearest) hit, as 28caa0 takes it
+        const float* h = (const float*)(e + 0xc); const float* n = (const float*)(e + 0x18);
+        bool finite = true;
+        for (int k = 0; k < 3; k++) if (!(h[k] == h[k]) || h[k] > 1e7f || h[k] < -1e7f || !(n[k] == n[k]) || n[k] > 2.f || n[k] < -2.f) finite = false;
+        if (finite) {
+            PiAim a = {};
+            double d2 = 0;
+            for (int k = 0; k < 3; k++) {
+                a.hit[k] = (int64_t)((double)h[k] * core::kFix); a.nrm[k] = n[k];
+                const double d = (double)(a.hit[k] - cam[k]) / core::kFix; d2 += d * d;
+            }
+            a.dist = core::core_sqrt((float)d2);
+            a.ok = a.dist <= range + 0.5; a.status = a.ok ? 0 : 1; a.src = 3;
+            const uint32_t e0 = *(const uint32_t*)e, e1 = *(const uint32_t*)(e + 4);
+            a.ent = e0 == p.self ? e1 : e0;
+            *out = a; if (hitEnt) *hitEnt = a.ent;
+            r = a.ok ? 1 : 0;
+            if (InterlockedIncrement(&g_piPhysHitLogs) <= 6) {
+                Buf b; b.str("place item: physics ray hit (").f(h[0], 3).c(',').f(h[1], 3).c(',').f(h[2], 3).str(") normal (").f(n[0], 2).c(',').f(n[1], 2).c(',').f(n[2], 2)
+                    .str(") ").f((float)a.dist, 2).str(" m, ").u(l.count).str(" hits, entity ").x(a.ent).str(a.ent ? " (object)" : " (voxel world)").str("; bytes");
+                for (int k = 0; k < 0x68; k++) b.c(' ').u(e[k], 16, 2);
+                log_line(b);
+            }
+        }
+    }
+    if (l.cap > 0x40 && l.data && l.data != l.inl) g_piPhysFree(l.alloc & ~1ull, l.data);   // the list grew (28d23a)
+    return r;
+}
+
 static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, uint8_t* sys, const uint8_t* ray) {
-    (void)out; (void)q;
+    (void)out;
+    pi_phys_seen(q, sys);
     if (!sys || !ray || !readable(sys + 0x640, 0x40) || !readable(ray, 0x20) || !g_piMode || !pi_available()) return;
     const DWORD now = GetTickCount();
     const int64_t* cam = (const int64_t*)(sys + 0x640);
@@ -384,6 +466,35 @@ static int pi_vox_solid(int64_t x, int64_t y, int64_t z) {
     return (int)((c.bits >> (vy - v0)) & 1);
 }
 static volatile LONG g_piVoxLogs = 0;
+static LONG g_piPhysCasts = 0, g_piPhysHits = 0, g_piPhysObj = 0;
+static void pi_mark(const PiAim& a) {
+    if (!a.ok || !g_cfg.drawBox) return;
+    int64_t m[3];
+    for (int k = 0; k < 3; k++) m[k] = a.hit[k] + (int64_t)((double)a.nrm[k] * 0.05 * core::kFix);
+    set_item_mark(m);
+}
+// dev7: one physics ray for this view; true when it hit (g_piAim set), false: use the voxel ray
+static bool pi_phys_try(const int64_t* cam, const float* q, const double* fwd0, double fl, DWORD now,
+                        int64_t* castCam, float* castRot, DWORD& castTick, bool& castDone) {
+    if (!g_cfg.placeOnObjects) return false;
+    double fwd[3];
+    for (int a = 0; a < 3; a++) fwd[a] = fwd0[a] / fl;
+    PiAim a = {};
+    uint32_t ent = 0;
+    const int r = pi_phys_cast(cam, fwd, kPiRange, &a, &ent);
+    static int lastR = 2;
+    if (r != lastR && (r < 0 || lastR < 0)) LOG(.str("place item: physics ray ").str(r < 0 ? "not available yet (no cursor run seen in this world): voxel ray" : "available"));
+    lastR = r;
+    if (r < 0) return false;
+    g_piPhysCasts++;
+    if (r != 1) return false;                          // nothing within reach: the voxel ray decides
+    g_piPhysHits++; if (ent) g_piPhysObj++;
+    a.tick = now;
+    g_piAim = a;
+    memcpy(castCam, cam, 24); memcpy(castRot, q, 16); castTick = now; castDone = true;
+    pi_mark(a);
+    return true;
+}
 static void pi_aim_frame() {
     static DWORD last = 0; static LONG busy = 0;
     const DWORD now = GetTickCount();
@@ -411,7 +522,7 @@ static void pi_aim_frame() {
         double fwd[3] = { 2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y) };
         const double fl = core::core_sqrt((float)(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]));
         // the same view as the last complete cast (under 1 cm, about 0.1 degree) and fresh: keep its aim
-        bool same = castDone && prev.src == 2 && now - castTick < 250;
+        bool same = castDone && (prev.src == 2 || prev.src == 3) && now - castTick < 250;
         if (same) for (int a = 0; a < 3; a++) {
             const int64_t dd = cam[a] - castCam[a];
             if (dd > (int64_t)(0.01 * core::kFix) || dd < -(int64_t)(0.01 * core::kFix)) same = false;
@@ -427,6 +538,8 @@ static void pi_aim_frame() {
                 for (int k = 0; k < 3; k++) m[k] = a.hit[k] + (int64_t)((double)a.nrm[k] * 0.05 * core::kFix);
                 set_item_mark(m);
             }
+        } else if (pi_phys_try(cam, q, fwd, fl, now, castCam, castRot, castTick, castDone)) {
+            // dev7: the game's physics ray hit (objects included)
         } else if (!readable(world, 16) || !((void**)world)[0] || !((void**)world)[1]) why = 2;
         else {
             g_piW0 = ((void**)world)[0]; g_piW1 = ((void**)world)[1];
@@ -470,9 +583,10 @@ static void pi_aim_frame() {
     if (why >= 0) lastWhy = why;
     static DWORD statTick = 0;
     if (g_prof && now - statTick > 10000) {
-        if (statTick) LOG(.str("place item: aim in 10 s: ").i(g_piCasts).str(" rays cast, ").i(g_piSkips).str(" frames kept the last aim (camera still), ")
+        if (statTick) LOG(.str("place item: aim in 10 s: ").i(g_piPhysCasts).str(" physics rays (").i(g_piPhysHits).str(" hits, ").i(g_piPhysObj)
+            .str(" on objects), ").i(g_piCasts).str(" voxel rays cast, ").i(g_piSkips).str(" frames kept the last aim (camera still), ")
             .i(g_piCols).str(" voxel columns read"));
-        statTick = now; g_piCasts = g_piSkips = g_piCols = 0;
+        statTick = now; g_piCasts = g_piSkips = g_piCols = g_piPhysCasts = g_piPhysHits = g_piPhysObj = 0;
     }
     InterlockedExchange(&busy, 0);
 }
@@ -631,17 +745,7 @@ static void pi_key_poll(bool focus) {
     }
 }
 
-// floating text hint: "[G] Place mode" with a placeable item, "[RMB] Place <name>  [G] Cancel" in place mode
-static bool pi_hud_info(Buf& b) {
-    if (!pi_available() || g_cfg.keyPlaceItem <= 0) return false;
-    char k[32]; vk_name(g_cfg.keyPlaceItem, k);
-    if (!g_piMode) { b.c('[').str(k).str("] ").str(T(S_HUD_PLACE_MODE)); return true; }
-    b.c('[').str(T(S_KEY_MOUSE_RIGHT)).str("] ").str(T(S_HUD_PLACE));
-    if (const char* n = bp_item_name(g_piHand.item)) b.c(' ').str(n);
-    if (!pi_aim_ok(nullptr)) b.str(" (").str(T(S_HUD_PLACE_ITEM_AIM)).c(')');
-    b.str("  [").str(k).str("] ").str(T(S_MENU_CANCEL));
-    return true;
-}
+// dev7: the hint ("[G] Place mode" / "[RMB] Place <name>  [G] Cancel") is drawn above the hotbar: draw_place_hint in main.cpp
 
 // ---- server: the generic pickup template, remembered between sessions
 static uint8_t g_piSaved[16]; static bool g_piSavedOk = false;
@@ -895,6 +999,16 @@ static void install_place_item_tool() {
             !memcmp(rnd + 0xa5, "\x83\xF8\x01\x73\x0B\xB8\x01\x00\x00\x00", 10);
         if (g_piAmountOk) g_piScaled = (PiScaledFn)scl;
     }
+    // dev7: the physics ray (28caa0's a0e090 call at +0x28, grow fn lea at -0x1ca, free call at +0x25c)
+    if (uint8_t* ph = find_unique("PiPhysRay", SIG_PI_PHYS_RAY)) {
+        uint8_t* call = ph + 0x28, *lea = ph - 0x1ca, *fr = ph + 0x25c;
+        if (rel(call) && !memcmp(lea, "\x48\x8D\x05", 3) && !memcmp(lea + 7, "\x4C\x89\xBD\x90\x00\x00\x00", 7) &&
+            !memcmp(fr - 0xb, "\x48\x8B\x8D\x90\x00\x00\x00\x48\x83\xE1\xFE", 11) && rel(fr) &&
+            !memcmp(rel(call), "\x48\x83\xEC\x48\x0F\xB6\x84\x24\x80\x00\x00\x00", 12)) {
+            g_piPhysRay = (PiPhysRayFn)rel(call); g_piPhysGrow = lea + 7 + *(int32_t*)(lea + 3); g_piPhysFree = (PiPhysFreeFn)rel(fr);
+        }
+    }
+    LOG(.str("place item: physics ray (objects) ").str(g_piPhysRay ? "ok" : "NOT available (voxel ray only)").str(g_cfg.placeOnObjects ? "" : ", off by [Debug] PlaceOnObjects=0"));
     LOG(.str("place item: client ").str(g_piClientOk ? "ok" : "NOT available").str(", server ").str(g_piServerOk ? "ok" : "NOT available")
         .str(", pick-up watch ").str(g_piTake ? "ok" : "no").str(", loot multiplier code ").str(g_piAmountOk ? "ok" : "NOT as checked (placing refused)").str(", spawn flag ").str(g_piSpawnFlag ? "ok" : "default 0")
         .str("; key ").i(g_cfg.keyPlaceItem));

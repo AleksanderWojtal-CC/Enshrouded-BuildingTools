@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.0-dev6"
+#define MOD_VERSION "0.35.0-dev7"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -215,6 +215,8 @@ struct Config {
     int bpObjects = 1;                           // build the blueprint's objects (else blocks only)
     int objMode = 0, objCount = 10, objSpacing = 0, objRot = 0, objElev = 0, objRef = 0, objTurn = 1, objSeed = 1, objOverlap = 0;
     int dumpItems = 1, placeAsPickup = 0;   // [Debug] item list file; test: objects placed as the game's item pickups
+    int placeOnObjects = 1;                 // [Debug] PlaceOnObjects (hidden): place items with the game's physics ray (hits objects)
+    int placeHintY = 112;                   // [Interface] PlaceHintY (hidden): place item hint, layout units above the screen bottom
     // exact rotation (degrees) and nudge (cm) of the object in hand (props.h), their key steps and keys
     int propTurn = 0, propTilt = 0, propRoll = 0, propNudge[3] = { 0, 0, 0 }, propWorld = 0, propTurnStep = 15, propNudgeStep = 5;
     // all on the numpad (0.34.0-dev5): the game moves the player with the arrows, Shift and Ctrl
@@ -395,6 +397,9 @@ static void load_config() {
     g_prof             = g_cfg.profile && g_cfg.log;
     g_cfg.dumpItems    = ini_int(L"Debug", L"DumpItems", 1) != 0;
     g_cfg.placeAsPickup = ini_int(L"Debug", L"PlaceAsPickup", 0) != 0;
+    g_cfg.placeOnObjects = ini_int(L"Debug", L"PlaceOnObjects", 1) != 0;
+    g_cfg.placeHintY = ini_int(L"Interface", L"PlaceHintY", 112);
+    if (g_cfg.placeHintY < 0 || g_cfg.placeHintY > 1000) g_cfg.placeHintY = 112;
     {   int cn = ini_int(L"Area", L"Corners", 2);
         g_cfg.corners = cn == 3 ? 3 : 2; g_cfg.exact = cn == 1; }
     {   auto clampv = [](int v, int lo, int hi, int def) { return v < lo || v > hi ? def : v; };
@@ -914,6 +919,8 @@ static const char* SIG_PI_ITEM_ACTIONS = "48 8B 45 A0 48 8D 8D 80 01 00 00 4C 8B
 // remove a count of an item from one inventory 411330(out, transaction, inventory entity, item, count)
 static const char* SIG_PI_REMOVE_ITEM  = "40 53 48 83 EC 30 8B 44 24 60 48 8B D9 89 44 24 28 48 8B 05 ?? ?? ?? ??";
 // loot_pickup_item: the call that hands a pickup's item to the player (3fbd70 at +0x34)
+static const char* SIG_PI_PHYS_RAY     = "41 8B 84 24 C8 05 00 00 4C 8D 45 50 49 8B 94 24 98 01 00 00 48 8D 4D 70";   // 28caa0 mode != 5: physics ray call at +0x28
+static const char* SIG_ACTION_HINT     = "48 89 5C 24 08 57 48 81 EC 90 01 00 00 80 7A 2F 00 48 8B DA 0F B6 F9 74 38";   // ce8fa0(u8 ActionId, hint params 0x78)
 static const char* SIG_PI_PICKUP_TAKE  = "8B 03 4C 8D 4D E0 4C 8B B5 A0 00 00 00 4C 8D 45 88 C6 44 24 38 01 48 8D 4C 24 40";
 static const char* SIG_PROP_PLACE_CALL = "44 8B 07 48 8D 95 20 01 00 00 48 8D 8D 70 01 00 00 E8 ?? ?? ?? ?? 0F B6 D8";
 static const char* SIG_PROP_PAY_A = "49 8D 90 10 01 00 00 45 0F B6 80 F8 01 00 00 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ??";
@@ -4938,6 +4945,7 @@ static uint8_t* hud_screen_byte() {
 }
 
 static void draw_float_info();
+static void draw_place_hint();
 static void draw_radial();
 // the game, or the hammer's screens (29..37; the menu goes back to 29 when opened from there)
 static bool wheel_screen(LONG s) { return s == SCREEN_INGAME || (s >= 29 && s <= 37); }
@@ -5017,6 +5025,7 @@ static void play_ui_hook(void* a, void* b, void* c, void* d) {
     }
     PROF_CALL(PF_PLAYUI_G, g_playUiOrig(a, b, c, d));
     draw_float_info();
+    draw_place_hint();
     if (g_radialOpen && scr && wheel_screen(*scr)) draw_radial();
 }
 
@@ -5593,7 +5602,7 @@ static bool ui_number(const char* label, int cur, int* out) {
 }
 
 // A key hint as in the game's building box: the key's icon and a label.
-static void hud_key_row(int key, const char* label, int state);
+static void hud_key_row(int key, const char* label, int state = -1, const uint8_t* tpl = nullptr);
 static bool hud_row_ready();
 static void exact_hint(int key, Str label) {
     if (!hud_row_ready()) return;
@@ -5726,6 +5735,30 @@ static HudFinishFn g_hudFinishOrig = nullptr;
 static BindingHintFn g_bindingHint = nullptr;
 alignas(16) static uint8_t g_hudRowTpl[0x80];
 static bool g_hudRowTplOk = false;
+// dev7: the game's action hints (ce8fa0(u8 ActionId, params 0x78), the same row parameters for
+// bindingHint): their parameters are the template of the place item hint when no building box row
+// was seen yet. The first callers are logged (which HUD parts draw hints, for the hotbar's use hint).
+typedef void (*ActionHintFn)(uint8_t action, void* params);
+static ActionHintFn g_actHintOrig = nullptr;
+alignas(16) static uint8_t g_actHintTpl[0x80];
+static volatile LONG g_actHintTplOk = 0;
+static void action_hint_hook(uint8_t action, void* params) {
+    static void* seen[16]; static LONG nSeen = 0;
+    void* ret = __builtin_return_address(0);
+    if (params) {
+        memcpy(g_actHintTpl, params, 0x78);
+        InterlockedExchange(&g_actHintTplOk, 1);
+        bool known = false;
+        for (LONG k = 0; k < nSeen && k < 16; k++) if (seen[k] == ret) known = true;
+        if (!known && nSeen < 16) {
+            seen[nSeen++] = ret;
+            Buf l; l.str("action hint: caller +").x((uint64_t)((uint8_t*)ret - g_base)).str(" action ").u(action).str("; params");
+            for (int k = 0; k < 0x78; k++) l.c(' ').u(((uint8_t*)params)[k], 16, 2);
+            log_line(l);
+        }
+    }
+    g_actHintOrig(action, params);
+}
 
 static int vk_to_hid(int vk) {
     if (vk >= 'A' && vk <= 'Z') return 4 + vk - 'A';
@@ -5793,13 +5826,13 @@ static void hud_mark(bool on) {
 // One row: key icon + label, and the small on/off mark after it for on/off settings
 // (state: -1 = none, 0 = off, 1 = on). The box is narrow: labels stay short.
 static bool hud_row_ready() { return g_hudRowTplOk; }
-static void hud_key_row(int key, const char* label, int state = -1) {
+static void hud_key_row(int key, const char* label, int state, const uint8_t* tpl) {
     if (key <= 0) return;                       // the setting has no key
     alignas(16) uint8_t bind[0xd0];
     alignas(16) uint8_t prm[0x80];
     alignas(16) uint8_t row[0x40] = {};
     char text[256];
-    memcpy(prm, g_hudRowTpl, 0x78);
+    memcpy(prm, tpl ? tpl : g_hudRowTpl, 0x78);
     if (!make_binding(key, bind)) {             // no icon for this key: its name goes into the label
         char k[32]; vk_name(key, k);
         Buf b; b.c('[').str(k).str("] ").str(label); copy_text(text, b.z(), sizeof text);
@@ -5898,8 +5931,7 @@ static bool hud_info(char* out, int cap) {
     } else if (!g_modOff && obj_hud_info(b)) {
         prop_hud_info(b);
     } else if (!g_modOff && prop_hud_info(b)) {
-    } else if (!g_modOff && pi_hud_info(b)) {          // a simple item in the hotbar: Place item
-    } else return false;
+    } else return false;                               // dev7: the place item hint sits above the hotbar (draw_place_hint)
     copy_text(out, b.z(), cap);
     return true;
 }
@@ -6017,6 +6049,60 @@ static void draw_float_info() {
     g_floatTick = GetTickCount();
 }
 
+// dev7: the place item hint where the game shows the use of the item in hand (a throwable's "Throw"):
+// right above the hotbar, under the item's name, a wide box centred at the bottom of the screen. The
+// game's layout space is 1080 high (window transform 1.333 on a 1440 screen), so the place is the
+// same on every resolution and on ultrawide. Measured on Aleksander's 3440x1440 screenshot: box about
+// 750 x 53, its bottom 108 above the screen bottom. [Interface] PlaceHintY (hidden) moves it.
+// Keys drawn with the game's bindingHint (mouse / key icons) once a row template is known (building
+// box rows or the game's action hints), else as text.
+static void draw_place_hint() {
+    if (!g_cfg.hudRows || !g_active || g_modOff || g_cfg.keyPlaceItem <= 0 || !pi_available()) return;
+    uint8_t* scr = hud_screen_byte();
+    if (!scr || !(*scr == SCREEN_INGAME || (*scr >= 29 && *scr <= 37))) return;
+    const uint8_t* tpl = g_hudRowTplOk ? g_hudRowTpl : g_actHintTplOk ? g_actHintTpl : nullptr;
+    const bool icons = tpl && g_bindingHint;
+    char k[32]; vk_name(g_cfg.keyPlaceItem, k);
+    Buf place; place.str(T(S_HUD_PLACE));
+    if (const char* n = bp_item_name(g_piHand.item)) place.c(' ').str(n);
+    if (!pi_aim_ok(nullptr)) place.str(" (").str(T(S_HUD_PLACE_ITEM_AIM)).c(')');
+    alignas(16) uint8_t win[0x40] = {}, root[0x40] = {}, box[0x40] = {};
+    UiStringView name{ "buildingToolsPlaceHint", 22 };
+    g_beginWindow(win, &name, 1, g_cfg.blurLayer, 0, 0);    // fullscreen, the game's HUD layer, takes no input
+    ui.beginRoot(root, ui.windowContext(win));
+    ui.setStretch(ui_node(root), UiVec2{ 1, 1 });
+    ui.beginBox(box, 0);
+    uint8_t* n = (uint8_t*)ui_node(box);
+    uint16_t bottom = 0x302, centre = 0x202;
+    ui.setSelfAlign(n, &bottom);
+    ui.setLayout(n, &centre);
+    ui.setSize(n, UiVec2{ 745.f, 45.f });
+    *(UiVec2*)(n + 0x70) = UiVec2{ 0, -(float)g_cfg.placeHintY };
+    UiVec2 gap{ 28, 0 };
+    ui.setSpacingX(n, &gap, 0);
+    const float* r = (const float*)(n + 0x114);
+    if (ui.nineSlice && ui.imageCtx) soft_backdrop(box, r);
+    else if (blur_style() == BLUR_NONE) ui.fillRect(r, kPlainBackdrop);
+    else { ui.blurBehind(*g_uiCtxGlobal, r, 0x3f800000ffffffffull); ui.fillRect(r, 0x3f80000080000000ull); }
+    if (icons) {
+        if (!g_piMode) hud_key_row(g_cfg.keyPlaceItem, T(S_HUD_PLACE_MODE), -1, tpl);
+        else { hud_key_row(VK_RBUTTON, place.z(), -1, tpl); hud_key_row(g_cfg.keyPlaceItem, T(S_MENU_CANCEL), -1, tpl); }
+    } else {
+        Buf b;
+        if (!g_piMode) b.c('[').str(k).str("] ").str(T(S_HUD_PLACE_MODE));
+        else b.c('[').str(T(S_KEY_MOUSE_RIGHT)).str("] ").str(place.z()).str("   [").str(k).str("] ").str(T(S_MENU_CANCEL));
+        ui_text(b.z(), STYLE_BODY);
+    }
+    ui.endBox(box);
+    ui.endBox(root);
+    ui.endWindow(win);
+    static int lastHow = -1;
+    const int how = icons ? (g_hudRowTplOk ? 1 : 2) : 0;
+    if (how != lastHow && (lastHow = how, true))
+        LOG(.str("place item: hint above the hotbar (").str(icons ? (g_hudRowTplOk ? "key icons, building row template" : "key icons, action hint template") : "text, no row template yet")
+            .str("), ").i(g_cfg.placeHintY).str(" above the bottom"));
+}
+
 // ---- the tools wheel, drawn like the game's item wheel (emote wheel, c04c50): a blurred,
 // darkened disc (blur + 25% black, cut round by the wheel's blur mask), the centre disc,
 // the direction pointer at the highlighted slot and a dot per slot; the option names in
@@ -6127,6 +6213,8 @@ static void install_hud_rows() {
     uint8_t* c1 = find_unique("HudRowCall1", SIG_HUD_ROW_CALL1);
     uint8_t* c2 = find_unique("HudRowCall2", SIG_HUD_ROW_CALL2);
     g_bindingHint = (BindingHintFn)find_unique("BindingHint", SIG_BINDING_HINT);
+    if (uint8_t* ah = find_hookable("ActionHint", SIG_ACTION_HINT, 5)) g_actHintOrig = (ActionHintFn)hook(ah, 5, (void*)&action_hint_hook);
+    LOG(.str("action hints: ").str(g_actHintOrig ? "watched (hint template)" : "not available"));
     if (!c1 || !c2 || !g_bindingHint) { LOG(.str("hud rows: not available (code not found)")); return; }
     uint8_t* s1 = c1 + 0xf; uint8_t* s2 = c2 + 0xf; uint8_t* fs = c2 + 0x68;
     uint8_t* row = s1 + 5 + *(int32_t*)(s1 + 1);

@@ -11,12 +11,12 @@ changelog on Nexus Mods, so keep it short and written for players.
   down where you aim, as the game's own item lying on the ground, with its own model.
   G again, another hotbar item or a menu turns place mode off. The game's pick-up (E) takes it back. Weapons, armour,
   tools, building materials, objects you can place anyway and anything with its own data
-  (durability, gems, upgrades) are not offered. The text under the crosshair shows the key
-  while a placeable item is selected, and in place mode a marker shows the exact spot where
-  the item will land (the game shows no crosshair for such items). The spot is the ground or the
-  block under the crosshair within 12 m of the camera (objects such as tables are looked
-  through for now). With no ground or block within reach nothing is placed and a message
-  says so. In a world you joined it is refused for now.
+  (durability, gems, upgrades) are not offered. The key hint sits right above the hotbar,
+  where the game shows an item's use (with the game's key and mouse icons), while a
+  placeable item is selected, and in place mode a marker shows the exact spot where
+  the item will land (the game shows no crosshair for such items). The spot is the ground, a
+  block or an object (a table, shelf, plate...) under the crosshair within 12 m of the camera.
+  With nothing within reach nothing is placed and a message says so. In a world you joined it is refused for now.
   Picking a placed item up gives back exactly the one that was placed, whatever the
   world's loot setting (before, materials came back multiplied by it). The place mode
   marker no longer costs frames.

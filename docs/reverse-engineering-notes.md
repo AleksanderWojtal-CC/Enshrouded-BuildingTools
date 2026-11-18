@@ -1641,3 +1641,50 @@ only; untested in game at the time of writing.
   at most 6 new columns a frame (the last marker stays while a cast is incomplete) and keeps
   columns 5 s. Profile=1: slots "place aim" / "game:place aim" (the voxel query) and a
   "place item: aim in 10 s" line (casts, frames that kept the aim, columns read).
+
+### 0.35.0-dev7: placing on objects, the hint above the hotbar
+
+- **dev6 test** (Aleksander, 2026-11-18): placing on the ground and walls works (no dupe,
+  FPS fine). Asks: place on objects (tables, shelves, plates), and the hint where the game
+  shows a held item's use (a throwable's "Rzuć" box with the mouse icon, above the hotbar).
+- **The game's physics ray** (offline, client exe sha 5d9ef2f1): 28caa0 (the cursor ray,
+  mode != 5 at 28cff4) calls `a0e090`(list, world = [deps+0x198], ray, self = [deps+0x5c8],
+  self again, flags, mode). Ray = 16-aligned {float start[3], pad, float end[3], pad} in
+  world metres: start = camera (deps+0x640, fixed 2^32) + forward * camera distance
+  (deps+0x678), end = start + forward * clamp(item reach [[query+0x60]+0x3ac], 7, 31).
+  Forward from the quaternion at deps+0x658. Flags = [query+8] (| bit 14 when
+  [deps+0x5b0] & 4 and bit 13; the entity-attached branch clears bits 3/13/14), mode byte =
+  [query+0xc] | 4. a0e090 -> a0e0e0 ([world+0x1a0]) or a0cf80 ([world+0x118]); it skips
+  hits whose +0x6c is the self entity. Result list {data, count, cap, grow fn 28afa0
+  (lea at 28ce2a), allocator} with 0x40 inline entries of 0x68; grown lists freed with
+  89c600(allocator & ~1, data) (28d23a). Entry: +0 / +4 entity ids (2a5b70 takes +4
+  when +0 is its own entity), +0xc float hit[3], +0x18 float normal[3], +0x40 flags (2a5b70
+  tests bits 4/16/17). 28caa0 copies entry 0 (+0xc..) to its output +8, so the output
+  layout dev3 read is this entry.
+- **dev7 aim**: client_cursor's run (at least a frame after each hand change) leaves the
+  world pointer, the player entity, flags and mode (`pi_phys_seen`, log "physics ray from
+  the game's cursor"), kept with the voxel world of that run; the hand hook casts a0e090
+  itself with them (same caching as dev6: only when the camera moved/turned or every 250 ms)
+  from the character along the render camera's view, 12 m from the camera. Nearest hit =
+  the aim (src 3); entity id 0 logged as "voxel world", else "object" (unverified: which of
+  +0/+4 is the hit object, and whether terrain has id 0; the first 6 hits are logged with
+  their 0x68 raw bytes). No cursor run in this world yet, or no hit: dev6's voxel ray.
+  Hidden [Debug] PlaceOnObjects=0 turns the physics ray off. Profile: "place aim" slot plus
+  "physics rays (hits, on objects)" in the 10 s line. Risk: the query runs on the hand
+  hook's thread (client_cycle_inventory_stock), not client_cursor's; the physics world is
+  only read there.
+- **Hint**: the floating text no longer carries it. `draw_place_hint` draws its own HUD
+  window (layer of the blur, like the pop-up): box 745 x 45 layout units, bottom-centre
+  aligned (0x302), offset (0, -112), soft blurred backdrop, items side by side. The game's
+  layout space is 1080 high (window transform 1.333 on 3440x1440, dev logs), so it lands in
+  the same place on every resolution; measured from Aleksander's screenshot: the game's box
+  about 750 x 53 with its bottom 108 above the screen bottom, item name above it. Hidden
+  [Interface] PlaceHintY moves it. Keys drawn with bindingHint (mouse / key icons) using the
+  building box row template, else the parameters of the game's action hints: `ce8fa0`(u8
+  ActionId, params 0x78) looks the game action's binding up (ui ctx+0xd0 +0x10 + id*0xc4 +
+  0xf26c, label from d46920 when params+0x2f) and calls bindingHint b3f5a0. dev7 hooks it
+  (SIG_ACTION_HINT) to copy the parameters and logs its first 16 callers (rva + action +
+  params) to find which one draws the hotbar's use hint (not identified offline: 12
+  callers). Without any template: text "[G] Place mode".
+- Not in game yet: the item's use box itself (a consumable has "Eat"/"Drink" there: the mod's
+  box would sit on it; materials have none).
