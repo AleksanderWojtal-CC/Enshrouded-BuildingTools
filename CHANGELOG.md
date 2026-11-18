@@ -19,7 +19,8 @@ changelog on Nexus Mods, so keep it short and written for players.
   With nothing within reach nothing is placed and a message says so. In a world you joined it is refused for now.
   Picking a placed item up gives back exactly the one that was placed, whatever the
   world's loot setting (before, materials came back multiplied by it). The place mode
-  marker no longer costs frames.
+  marker no longer costs frames. Aiming at a table, shelf or other object now puts the item
+  on it from the moment place mode is on (before, it often went through to the floor behind).
 
 ## 0.34.0
 

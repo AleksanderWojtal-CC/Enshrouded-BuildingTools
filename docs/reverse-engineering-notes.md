@@ -1688,3 +1688,32 @@ only; untested in game at the time of writing.
   callers). Without any template: text "[G] Place mode".
 - Not in game yet: the item's use box itself (a consumable has "Eat"/"Drink" there: the mod's
   box would sit on it; materials have none).
+
+### 0.35.0-dev8: the physics ray from the first frame
+
+- **dev7 test** (Aleksander, 2026-11-18, log bt-pipeline/test-logs/place-items-dev7): aiming
+  at a table still placed the item on the floor behind it; hint position fine. All four
+  placements logged "voxel ray": the physics ray was "not available yet (no cursor run seen
+  in this world)". The context (world 0x3004455a318, player entity 0x1, flags 0x2009, mode
+  4, query mode 0) was only captured at 22:56:37, when a blueprint was held, after the
+  placements. With materials / food in hand client_cursor's body did not run at all in that
+  session (no "aim ray" line either), so dev7's capture, which needed a non-building query,
+  practically never happened.
+- **Cause**: the physics world ([deps+0x198]) and the player entity ([deps+0x5c8]) are not
+  the query's but client_cursor's deps (the cursor transform 2905c0's 2nd argument), which
+  lives with the client world. Only flags / mode come from the query.
+- **dev8**: `pi_sys_seen` keeps the deps address from every client_cursor call of the cursor
+  transform (return address check g_cxClientRet), whatever is in hand (hammer, object,
+  blueprint, the frames after loading), with the voxel world of that run (g_objWorld) as the
+  same-world check. `pi_phys_cast` reads world and player from it at each cast (world must be
+  readable up to +0x1a8 with [+0x1a0] or [+0x118] readable, player id non-zero). Flags / mode:
+  the last non-building query's when seen in this world, else 0x2009 / 4 (the dev7 values;
+  bit 14 added as the game does when [deps+0x5b0] & 4). Log "place item: client cursor deps".
+- **Nearest hit**: 28caa0 copies entry 0 of a0e090's list; whether a0e0e0 sorts its hits was
+  not proven offline, so dev8 takes the entry nearest to the ray start (skipping one that is
+  the player on both ids), and the hit log says "nearest #k, not the first" when that differs
+  from entry 0 (12 hit lines with raw bytes).
+- **Logs per aim**: "place item: aim now <path> entity <id> <m> at (...)" every time the
+  path or hit entity changes (60 lines), and the right mouse button line carries the entity.
+- Still open: the physics query runs on the hand hook's thread; if the deps were never seen
+  in a world (no client_cursor run since loading) the voxel ray is used as before.
