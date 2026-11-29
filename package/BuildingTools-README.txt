@@ -427,6 +427,8 @@ With other mods that ship a dinput8.dll (Creative Mode, XHL mods)
   with "ready".
   XHL mods with their own folder under mods\ (e.g. XHL Vein Mining) are loaded
   by the XHL dinput8.dll as before; Building Tools runs next to them.
+  Creative Mode 3.2 needs Building Tools 0.35.1 or later (older versions show
+  "menu: not available" with it).
 
 With GreeneyeDS mods (Find, The Worst Map Mod, Quick Deposit, Continue)
   Nothing to set up: they load through their own dbgcore.dll, next to

@@ -203,7 +203,8 @@ and Creative Mode's to CreativeModeLoader.dll, and create dinput8-chain.ini:
 [code][Chain]
 CreativeMode=CreativeModeLoader.dll
 BuildingTools=BuildingTools.dll[/code]
-Works next to XHL mods such as XHL Vein Mining (0.20.2 and later).
+Works next to XHL mods such as XHL Vein Mining (0.20.2 and later). Use 0.35.1 or later with
+Creative Mode 3.2 (older versions show "menu: not available" with it).
 
 [b]With GreeneyeDS mods[/b] (Find, The Worst Map Mod, Quick Deposit, Continue)
 Nothing to set up: they load through their own dbgcore.dll. Use 0.31.2 or later with Find

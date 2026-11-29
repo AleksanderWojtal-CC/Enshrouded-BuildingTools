@@ -3,9 +3,11 @@
 Each `## x.y.z` section is used as the release notes on GitHub and as the file
 changelog on Nexus Mods, so keep it short and written for players.
 
-## 0.35.1-dev1
+## 0.35.1
 
-- Settings menu and tools wheel work again with Creative Mode 3.2 (#63; found by James/Frostdev)
+- The settings menu and the tools wheel work again next to Creative Mode 3.2 (before,
+  the log said "menu: not available (UI code not found)"). Thanks to James/Frostdev for
+  finding the cause (#63).
 
 ## 0.35.0
 

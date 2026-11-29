@@ -206,7 +206,8 @@ Building Tools redirects the calls to the two functions Creative Mode also hooks
 (`PayCost`, `9bc1a0`) at their call sites and leaves their first bytes alone, so the two mods
 can start in either order. Only the building systems' own `PayCost` calls are redirected:
 XHL Vein Mining checks that the pickaxe's reward call still goes to `PayCost` and stays off
-otherwise.
+otherwise. Use 0.35.1 or later with Creative Mode 3.2: it patches the play-state UI's screen
+dispatch, and older versions show "menu: not available (UI code not found)" with it.
 
 **GreeneyeDS mods** (Find, The Worst Map Mod, Quick Deposit, Continue) load with their own
 `dbgcore.dll` and need no chain entry. Find and The Worst Map Mod hook the start of the
