@@ -74,13 +74,15 @@ A mod for **Enshrouded 1.0, Patch #1, Hotfix #4 and Hotfix #5** (single player a
   in hand, so they never move you; or the Object settings window). Also in the air with Free
   placement and on a server you join; with Overlap objects a nudge can push an object into
   another. In Object lines the rotation goes on every object and the nudge moves the line.
-- **Place items** (test, 0.35.0-dev): with a simple item selected in the hotbar (material,
-  resource, food, consumable) G turns on place mode for that item (a marker shows the spot)
-  and the right mouse button puts one of it down there, as the game's own item pickup with
-  its model; the game's pick-up (E) takes it back. G again, another hotbar item or a menu
-  turns place mode off. Not for weapons, armour,
-  tools, building materials, placeable objects or items with their own data. Own world
-  (single player or hosting) only for now. `[Keys] PlaceItem`.
+- **Place items from the hotbar**: with a simple item selected in the hotbar (material,
+  resource, food, consumable, arrows, bait) G turns on place mode for that item and the
+  right mouse button puts one of it down where you aim (ground, blocks, or objects such as
+  tables and shelves, within 12 m; a marker shows the spot), as the game's own item with
+  its model. The game's pick-up (E) takes it back and gives exactly that one. G again,
+  another hotbar item or a menu turns place mode off; a hint above the hotbar shows the
+  keys. Not for weapons, armour, tools, building materials, placeable objects or items
+  with their own data. Your own world only (single player, or the host of a hosted world);
+  refused in a world you joined, including dedicated servers. `[Keys] PlaceItem`.
 - **Tools wheel** (hold Caps Lock): a blurred wheel drawn with the game's own wheel;
   point the mouse at an option and let go. It shows only what applies right now
   (Replace style while Replace is on, fill and corners in Area mode).

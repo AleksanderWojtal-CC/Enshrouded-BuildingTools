@@ -259,22 +259,25 @@ Exact rotation and nudge (an object in hand; by FreyaFreed, #59)
   nudge moves the clicked points, so the whole line moves (with the reference
   plane Ground the objects stand on the ground, lifted by the up / down nudge).
 
-Place items (test, 0.35.0-dev; your own world: single player or hosting)
+Place items from the hotbar (your own world: single player or hosting)
   Select a simple item in the hotbar (a material, resource, food or other
-  consumable) and the text under the crosshair shows "[G] Place mode". G turns
-  place mode on for that item: a small marker shows the spot on the ground or
-  surface under the crosshair (within about 12 m of the camera; with nothing there
-  the text says "aim at the ground") and the right mouse button puts ONE of it down
-  there (the game does not see that click). G again, another hotbar item (mouse
-  wheel or number key), a menu or another screen turns place mode off. It is put
-  down as the game's own item lying on the ground, with its own model; the game's
-  pick-up (E) takes it back into the inventory. The item is taken through the
-  game's own inventory code and only once the item is in the world. Not for
-  weapons, armour, tools, building materials, objects you place with the hammer
-  anyway, or items with their own data (durability, gems, upgrades). The first
-  time, the mod must have seen the game put an item on the ground (walk past an
-  item lying in a ruin); it remembers that in BuildingTools-PlaceItems.ini. In a
-  world you joined it is refused for now. Key: [Keys] PlaceItem (0 = off).
+  consumable, arrows or bait) and a hint right above the hotbar shows
+  "[G] Place mode". G turns place mode on for that item: a small marker shows
+  the spot under the crosshair (the ground, a block, or an object such as a
+  table, shelf or plate, within about 12 m of the camera; with nothing there a
+  message says so) and the right mouse button puts ONE of it down there (the
+  game does not see that click). G again, another hotbar item (mouse wheel or
+  number key), a menu or another screen turns place mode off. It is put down as
+  the game's own item lying in the world, with its own model; the game's
+  pick-up (E) takes it back and gives exactly the one that was placed. The item
+  is taken through the game's own inventory code and only once the item is in
+  the world. Not for weapons, armour, tools, building materials, objects you
+  place with the hammer anyway, or items with their own data (durability, gems,
+  upgrades). If it says "Not ready yet", walk past an item lying in a ruin once:
+  the mod remembers the game's item template in BuildingTools-PlaceItems.ini.
+  Only the player whose world it is (single player or the host) can place
+  items; in a world you joined, including a dedicated server, it is refused for
+  now. Key: [Keys] PlaceItem (0 = off).
 
 Tools wheel (hold Caps Lock)
   With the hammer or a building material in hand: a blurred wheel in the middle of the screen, drawn with the game's own wheel.

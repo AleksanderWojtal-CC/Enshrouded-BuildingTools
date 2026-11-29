@@ -112,6 +112,13 @@ rotation and nudge it by cm, all on the numpad: 6 / 4, 8 / 2 and + / - nudge, 9 
 While an object is in hand these keys do not reach the game, so they never move your character.
 Also in the air, in Object lines and on a server you join.
 
+[b]Place items from the hotbar[/b] (G)
+Select a simple item in the hotbar (a material, food or other consumable, arrows, bait) and
+press G for place mode: the right mouse button puts one of it down where you aim, on the
+ground, a block or an object such as a table or shelf, as the game's own item with its model.
+Pick it back up with E (you get exactly that one). Not for weapons, armour, tools, building
+materials or placeable objects. Your own world only (single player or as host) for now.
+
 [b]Blueprints[/b] (Blueprint mode, next to Prefab and Area)
 Save: click a block, set the box in a window like Exact mode's (reference, its offset, width,
 depth, height), type a name and save the blocks with their materials and the objects in it

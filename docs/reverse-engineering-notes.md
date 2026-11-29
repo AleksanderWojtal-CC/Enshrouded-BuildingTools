@@ -1768,3 +1768,9 @@ only; untested in game at the time of writing.
   world, an unreadable physics world, no capture or player 0 refuse. dev7's query flags are used
   when their physics world is the captured one, else 0x2009 / mode 4. Log: "physics ray ready"
   or "physics ray not used: <reason> -> voxel ray", once per change.
+
+### 0.35.0 release (2026-11-29)
+
+Released from dev10 (tested good in game by Aleksander). Only change: `[Debug] DumpItems`
+defaults to 0 and `[Debug] PlaceAsPickup` (dev1 test) is no longer written to the ini (still
+read, default 0).

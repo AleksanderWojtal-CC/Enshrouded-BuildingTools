@@ -470,6 +470,37 @@ Bits still left are logged by name. So the ghost turns valid and a server runnin
 game, or a dedicated server with the mod and the option) takes the click; a server
 without it still refuses. `PlaceProp` itself does no collision test.
 
+## Place items from the hotbar
+
+Source: `src/placeitems.h` (research history in the notes, "Placing inventory items" and the
+0.35.0-dev sections). A placed item is the game's own world item pickup (the kind lying in
+ruins): a pickup template with `CurrentTransform` + `PickupItem` + `PickupItemModelSetup`
+spawned through the game's spawn function 95f7f0, so the game draws it with the item's model,
+saves it and takes it back with its own pick-up (E).
+
+- **Client.** The hand item is read from `client_cycle_inventory_stock`; simple items only
+  (EquipmentSlotType none / Arrow / FishingBait / Consumable, no per-item data, no container,
+  blueprint or placeable object). G (`[Keys] PlaceItem`, polled in the input thread) turns
+  place mode on for that hand item; it goes off on G, a hand change, a menu or another screen.
+  The right mouse button is taken in the low-level mouse hook while place mode is on. The aim
+  is the game's physics ray (a0e090, the call `client_cursor` makes; world and player copied
+  from the cursor's deps at each capture) with `IgnorePlayers`, character colliders and the
+  own capsule skipped, nearest hit first; a voxel ray through the block world is the
+  fallback. Within 12 m of the camera. A marker and a hint box above the hotbar (with the
+  game's key icons) show the spot and the keys.
+- **Request.** The request rides in the player's input packet as an Inspect item action with
+  a marker in its secondary slot, kept in every packet until the game's own item action
+  version changes, so the server never replays the player's last real action.
+- **Server.** The Inspect handler call is taken over for marked requests: a transaction like
+  the game's Trash removes one item from the owner's inventories, the pickup is spawned at
+  the aim with the item's template (item's own, else the generic one seen at runtime and
+  kept in `BuildingTools-PlaceItems.ini`), and the transaction is applied only if the
+  spawn gave an entity (else rolled back: nothing taken). The pick-up grant scales the
+  amount by the world's loot multiplier for some categories, so those are placed with
+  amount 0 (the game clamps it to 1): picking up gives exactly one. The grant code is
+  checked byte for byte at start; if it differs the server refuses placing.
+- Requests from other players and clients in a joined world are refused for now.
+
 ## Creative building
 
 With `CreativeBuilding=1`:

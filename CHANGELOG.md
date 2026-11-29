@@ -3,29 +3,24 @@
 Each `## x.y.z` section is used as the release notes on GitHub and as the file
 changelog on Nexus Mods, so keep it short and written for players.
 
-## 0.35.0 (draft, not released)
+## 0.35.0
 
-- **Place items** (test, your own world only): select a simple item in the hotbar (a
-  material, resource, food or other consumable) and press G (`[Keys] PlaceItem`, also on
-  the Keys page) to turn on place mode for it; the right mouse button then puts one of it
-  down where you aim, as the game's own item lying on the ground, with its own model.
-  G again, another hotbar item or a menu turns place mode off. The game's pick-up (E) takes it back. Weapons, armour,
-  tools, building materials, objects you can place anyway and anything with its own data
-  (durability, gems, upgrades) are not offered. The key hint sits right above the hotbar,
-  where the game shows an item's use (with the game's key and mouse icons), while a
-  placeable item is selected, and in place mode a marker shows the exact spot where
-  the item will land (the game shows no crosshair for such items). The spot is the ground, a
-  block or an object (a table, shelf, plate...) under the crosshair within 12 m of the camera.
-  With nothing within reach nothing is placed and a message says so. In a world you joined it is refused for now.
-  Picking a placed item up gives back exactly the one that was placed, whatever the
-  world's loot setting (before, materials came back multiplied by it). The place mode
-  marker no longer costs frames. Aiming at a table, shelf or other object now puts the item
-  on it from the moment place mode is on (before, it often went through to the floor behind).
-  Characters are never a place to put an item: aiming past your own character (or another
-  player, an NPC, an animal or an enemy) now puts the item on what is behind it, not on
-  top of the character's head.
-  Placing on tables and other objects works again right after loading a world, also with
-  food or materials in hand from the start.
+- **Place items from the hotbar**: select a simple item in the hotbar (a material,
+  resource, food or other consumable, arrows or bait) and press G (`[Keys] PlaceItem`,
+  also on the Keys page) to turn on place mode for it. The right mouse button then puts
+  one of it down where you aim: on the ground, a block, or an object such as a table,
+  shelf or plate, within 12 m. It lies there as the game's own item with its own model,
+  and a marker shows the exact spot. The game's pick-up (E) takes it back and gives
+  exactly the one that was placed. G again, another hotbar item or a menu turns place
+  mode off. A hint with the key icons sits right above the hotbar while a placeable item
+  is selected.
+- Not offered for weapons, armour, tools, building materials, objects you can already
+  place, or items with their own data (durability, gems, upgrades).
+- Works in your own world: single player, or as the host of a world (the host places;
+  players who join cannot place items yet). In a world you joined, including a dedicated
+  server, it is refused for now with a message.
+- If it says "Not ready yet" the first time, walk past an item lying in a ruin once: the
+  mod then remembers the game's item template (`BuildingTools-PlaceItems.ini`).
 
 ## 0.34.0
 

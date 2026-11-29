@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.0-dev10"
+#define MOD_VERSION "0.35.0"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -214,7 +214,7 @@ struct Config {
     int keyBpSub = 0;                            // Blueprint mode: save <-> place
     int bpObjects = 1;                           // build the blueprint's objects (else blocks only)
     int objMode = 0, objCount = 10, objSpacing = 0, objRot = 0, objElev = 0, objRef = 0, objTurn = 1, objSeed = 1, objOverlap = 0;
-    int dumpItems = 1, placeAsPickup = 0;   // [Debug] item list file; test: objects placed as the game's item pickups
+    int dumpItems = 0, placeAsPickup = 0;   // [Debug] item list file; hidden dev test: objects placed as the game's item pickups
     int placeOnObjects = 1;                 // [Debug] PlaceOnObjects (hidden): place items with the game's physics ray (hits objects)
     int placeHintY = 112;                   // [Interface] PlaceHintY (hidden): place item hint, layout units above the screen bottom
     // exact rotation (degrees) and nudge (cm) of the object in hand (props.h), their key steps and keys
@@ -375,10 +375,7 @@ static void write_full_ini(const Config& c) {
      .t(";     uk, zh-CN, zh-TW (files in the BuildingTools-Languages folder)\r\nLanguage=").t(c.language).t("\r\n")
      .t("\r\n[Debug]\r\nLog=").i(c.log).t("\r\n")
      .t("; 1 = every 10 s the log gets the frame rate and the time each part of the mod takes\r\nProfile=").i(c.profile).t("\r\n")
-     .t("; 1 = write every item of the game (ids, flags, models) to BuildingTools-items.txt once a session\r\nDumpItems=").i(c.dumpItems).t("\r\n")
-     .t("; Test (0.35 dev): 1 = an object you place becomes the game's item pickup of that object (press E on it\r\n")
-     .t(";     to take it back). Needs one pickup seen first (walk past items lying in a ruin). Your own world only.\r\n")
-     .t("PlaceAsPickup=").i(c.placeAsPickup).t("\r\n");
+     .t("; 1 = write every item of the game (ids, flags, models) to BuildingTools-items.txt once a session\r\nDumpItems=").i(c.dumpItems).t("\r\n");
     wchar_t p[MAX_PATH];
     lstrcpyW(p, g_dir); lstrcatW(p, L"BuildingTools.ini");
     HANDLE h = CreateFileW(p, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -395,7 +392,7 @@ static void load_config() {
     g_cfg.log          = ini_int(L"Debug", L"Log", 1);
     g_cfg.profile      = ini_int(L"Debug", L"Profile", 0) != 0;
     g_prof             = g_cfg.profile && g_cfg.log;
-    g_cfg.dumpItems    = ini_int(L"Debug", L"DumpItems", 1) != 0;
+    g_cfg.dumpItems    = ini_int(L"Debug", L"DumpItems", 0) != 0;
     g_cfg.placeAsPickup = ini_int(L"Debug", L"PlaceAsPickup", 0) != 0;
     g_cfg.placeOnObjects = ini_int(L"Debug", L"PlaceOnObjects", 1) != 0;
     g_cfg.placeHintY = ini_int(L"Interface", L"PlaceHintY", 112);
@@ -545,7 +542,7 @@ static void load_config() {
         ini_int(L"Tools", L"AreaShapes", -1) == -1 || ini_int(L"Objects", L"Count", -1) == -1 ||
         ini_int(L"Debug", L"Profile", -1) == -1 || ini_int(L"Blueprints", L"Objects", -1) == -1 ||
         ini_int(L"Objects", L"TurnStep", -1) == -1 || ini_int(L"Keys", L"ObjectKeysLayout", -1) == -1 ||
-        ini_int(L"Debug", L"PlaceAsPickup", -1) == -1 || ini_int(L"Keys", L"PlaceItem", -1) == -1)
+        ini_int(L"Debug", L"DumpItems", -1) == -1 || ini_int(L"Keys", L"PlaceItem", -1) == -1)
         write_full_ini(g_cfg);
 }
 

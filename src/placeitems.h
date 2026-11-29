@@ -1,14 +1,15 @@
 // Placing inventory items as world objects (0.35.0 research, docs/reverse-engineering-notes.md
-// "Placing inventory items"). dev1 is diagnostics plus one opt-in test:
+// "Placing inventory items"). Diagnostics (off by default) plus the pickup template watch the
+// Place item tool below needs:
 //
-// - [Debug] DumpItems=1: on the first object placed in a session, every item of the game's item
+// - [Debug] DumpItems=1 (off by default): on the first object placed in a session, every item of the game's item
 //   registry goes to BuildingTools-items.txt (id, name, category, flags, placed-object template,
 //   pickup template, models), read only.
 // - The game's item pickups (items lying in the world): random_pickup_loot_spawner spawns a
 //   template with CurrentTransform + PickupItem + PickupItemModelSetup through 95f7f0;
 //   pickup_item_model_setup_static then gives it the item's pickup model (or its icon model).
 //   The mod watches that call and remembers the templates it spawns (log "pickup template").
-// - [Debug] PlaceAsPickup=1 (test, own world only): an object you place is spawned as that
+// - [Debug] PlaceAsPickup=1 (hidden dev test, not written to the ini, off by default; own world only): an object you place is spawned as that
 //   template with the object's item in PickupItem instead of the object, so in game we can see
 //   whether such a pickup shows the item, stays where it was put, can be taken back with the
 //   game's own pick-up (E), survives saving and shows for other players. The object's own cost
