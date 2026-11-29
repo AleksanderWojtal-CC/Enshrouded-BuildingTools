@@ -1745,3 +1745,26 @@ only; untested in game at the time of writing.
 - To check in game: whether NPCs / animals carry PushOthers (if an item still lands on an
   NPC, the skipped-hit / hit log lines show its collider flags).
 
+
+### 0.35.0-dev10: physics ray readiness
+
+- **dev9 test** (Aleksander, 2026-11-29): nothing lands on the head any more, but items aimed at
+  a table went to the floor behind it. Log: "client cursor deps 0x5e7ae58bf0 / 0x5e7ae592a0"
+  (and 0x5e7ae591b0 later), physics world 0x3004455a318 each time, then "physics ray not
+  available yet (client cursor deps not seen in this world)" and all 9 placements on the voxel
+  ray (entity 0x0); no "aim skipped" lines, so dev9's character filter was not involved.
+- **Cause**: client_cursor's deps (cursor transform arg 2) are on the game's stack (the address
+  changes between calls by a few hundred bytes; the physics world they point to is the stable
+  heap object), not a struct that lives with the world as dev8 assumed. dev8/dev9 kept the
+  address and read +0x198 / +0x5c8 later from the hand hook, and keyed "this world" on the
+  voxel world (g_objWorld, set by cursor_query_hook) current at the capture. Right after
+  loading that voxel world was not known yet (or another), and with food in hand client_cursor
+  stopped running, so the key never matched again and every aim fell back to the voxel ray.
+  (dev8 worked because the hammer / objects were held first, so captures kept coming.)
+- **dev10**: every capture copies physics world, player entity and the 0x5b0 flag byte (seqlock,
+  last good capture kept when world or player is 0); nothing is read through the deps address
+  later. Readiness is decided at every aim by `core::pi_phys_ready` (unit tested): a capture
+  without a voxel world adopts the first one seen afterwards; only a different known voxel
+  world, an unreadable physics world, no capture or player 0 refuse. dev7's query flags are used
+  when their physics world is the captured one, else 0x2009 / mode 4. Log: "physics ray ready"
+  or "physics ray not used: <reason> -> voxel ray", once per change.

@@ -24,6 +24,8 @@ changelog on Nexus Mods, so keep it short and written for players.
   Characters are never a place to put an item: aiming past your own character (or another
   player, an NPC, an animal or an enemy) now puts the item on what is behind it, not on
   top of the character's head.
+  Placing on tables and other objects works again right after loading a world, also with
+  food or materials in hand from the start.
 
 ## 0.34.0
 

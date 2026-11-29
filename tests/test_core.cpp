@@ -882,6 +882,27 @@ int main(int argc, char** argv) {
               prop_wrap_deg(0) == 0, "props: degrees kept in -179..180");
     }
 
+    // ---------------------------------------------------------------- place item physics ray readiness (dev10)
+    {
+        using namespace core;
+        const uint64_t W = 0x3004455a318ull, V = 0x30011110000ull, V2 = 0x30022220000ull;
+        uint64_t ad = 1;
+        // dev9 test: deps captured right after loading, before the voxel world was known (0), then the
+        // cursor stopped running with food in hand: must be ready, adopting the current voxel world
+        CHECK(pi_phys_ready(true, true, W, 1, 0, V, true, &ad) == PI_PHYS_READY && ad == V, "place item: deps seen before the voxel world -> physics ray, world adopted");
+        CHECK(pi_phys_ready(true, true, W, 1, V, V, true, &ad) == PI_PHYS_READY && ad == 0, "place item: same world -> physics ray");
+        CHECK(pi_phys_ready(true, true, W, 1, V, 0, true, &ad) == PI_PHYS_READY, "place item: voxel world unknown now -> physics ray");
+        CHECK(pi_phys_ready(true, true, W, 1, V, V2, true, &ad) == PI_PHYS_OTHER_WORLD, "place item: deps from another world -> voxel ray");
+        CHECK(pi_phys_ready(true, true, 0, 1, V, V, true, &ad) == PI_PHYS_NO_DEPS, "place item: no deps -> voxel ray");
+        CHECK(pi_phys_ready(true, true, W, 0, V, V, true, &ad) == PI_PHYS_NO_SELF, "place item: no player entity -> voxel ray");
+        CHECK(pi_phys_ready(true, true, W, 1, V, V, false, &ad) == PI_PHYS_WORLD_BAD, "place item: physics world unreadable -> voxel ray");
+        CHECK(pi_phys_ready(false, true, W, 1, V, V, true, &ad) == PI_PHYS_OFF && pi_phys_ready(true, false, W, 1, V, V, true, &ad) == PI_PHYS_NO_FN,
+              "place item: off / function missing -> voxel ray");
+        bool named = true;
+        for (int r = PI_PHYS_READY; r <= PI_PHYS_WORLD_BAD; r++) if (pi_phys_why(r)[0] == '?') named = false;
+        CHECK(named, "place item: every readiness result has a reason text");
+    }
+
     // ---------------------------------------------------------------- blueprints
     {
         using namespace core;

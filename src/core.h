@@ -1221,4 +1221,35 @@ inline void prop_nudge_axis(const float* cam, const float* frame, int dir, int* 
 // degrees kept in -179..180 (keys step past the half turn)
 inline int prop_wrap_deg(int d) { d %= 360; if (d > 180) d -= 360; if (d <= -180) d += 360; return d; }
 
+// Place item (0.35.0-dev10): may the hand hook cast the game's physics ray now? What client_cursor's
+// deps gave is copied at capture (the deps sit on the game's stack: their address changes from call
+// to call, so they are never read later). `capVox` is the voxel world current at capture (0 when
+// none was known yet: then the first one seen afterwards is adopted via *adopt), `curVox` the one
+// now. 0 = ready, else the reason the voxel ray is used (pi_phys_why).
+enum { PI_PHYS_READY = 0, PI_PHYS_OFF, PI_PHYS_NO_FN, PI_PHYS_NO_DEPS, PI_PHYS_NO_SELF, PI_PHYS_OTHER_WORLD, PI_PHYS_WORLD_BAD };
+inline int pi_phys_ready(bool enabled, bool fns, uint64_t world, uint32_t self, uint64_t capVox, uint64_t curVox,
+                         bool worldReadable, uint64_t* adopt) {
+    if (adopt) *adopt = 0;
+    if (!enabled) return PI_PHYS_OFF;
+    if (!fns) return PI_PHYS_NO_FN;
+    if (!world) return PI_PHYS_NO_DEPS;
+    if (!self) return PI_PHYS_NO_SELF;
+    if (capVox && curVox && capVox != curVox) return PI_PHYS_OTHER_WORLD;
+    if (!worldReadable) return PI_PHYS_WORLD_BAD;
+    if (!capVox && curVox && adopt) *adopt = curVox;
+    return PI_PHYS_READY;
+}
+inline const char* pi_phys_why(int r) {
+    switch (r) {
+    case PI_PHYS_READY: return "ready";
+    case PI_PHYS_OFF: return "off by [Debug] PlaceOnObjects=0";
+    case PI_PHYS_NO_FN: return "game function not found";
+    case PI_PHYS_NO_DEPS: return "client cursor not seen yet";
+    case PI_PHYS_NO_SELF: return "player entity 0 in the cursor deps";
+    case PI_PHYS_OTHER_WORLD: return "cursor deps from another world (waiting for the cursor in this one)";
+    case PI_PHYS_WORLD_BAD: return "physics world not readable";
+    }
+    return "?";
+}
+
 } // namespace core
