@@ -536,7 +536,9 @@ same functions, found by signatures, so everything looks like the game.
 - **Menu.** The HUD has a screen byte (HudScreenType at hud+0x1cd8); 52 is unused in 1.0. A
   hook on the play UI (the function the game calls for the HUD each frame) opens and closes
   it with the game's toggleHudScreen, and the screen dispatcher's call for 52 is redirected
-  to the mod's menu. The window is fullscreen and modal (input stays in the menu), with the
+  to the mod's menu (the call is found by the dispatch signature; when another mod
+  patched the screen 52 compare, e.g. Creative Mode 3.2's 9-byte jmp, through the screen
+  53 call that follows it; else by the call pair's shape). The window is fullscreen and modal (input stays in the menu), with the
   game's blur, tab bar (menuTabBar with the tab list and tab widget redirected while the
   mod's menu draws it), setting rows (settingOption), buttons and hint bar. Key rebinding is
   captured by the input thread; the ini is rewritten at once.

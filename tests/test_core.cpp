@@ -108,6 +108,20 @@ static void binary_checks(const char* exe) {
     const uint8_t commitStolen[5] = {0x48,0x8B,0xC4,0x55,0x53};
     CHECK(!memcmp(&img[0x48e6f0], commitStolen, 5), "commit hook steals mov rax,rsp; push rbp; push rbx");
     CHECK(0x2d88f2 + 81 == 0x2d8943, "server branch sits directly before the placement call");
+    {   // Creative Mode 3.2 puts a 9-byte jmp over "sub ecx,34h; je <screen 52>" (#63)
+        std::vector<uint8_t> t(&img[textVa], &img[textVa] + textSz);
+        const uint32_t disp = 0xc60a1b - textVa;
+        const uint8_t* je52 = &t[disp + 10];
+        const uint8_t* want = je52 + 6 + *(int32_t*)(je52 + 2);
+        const uint8_t jmp[9] = {0xE9, 0x11, 0x22, 0x33, 0x44, 0x90, 0x90, 0x90, 0x90};
+        memcpy(&t[disp + 7], jmp, 9);
+        const uint8_t* hits[4];
+        CHECK(core::scan(t.data(), textSz, sigs["SIG_SCREEN_DISPATCH"].c_str(), hits, 4) == 0, "hooked dispatch: full signature gone");
+        int n = core::scan(t.data(), textSz, sigs["SIG_SCREEN_DISPATCH_HOOKED"].c_str(), hits, 4);
+        const uint8_t* s53 = n == 1 ? hits[0] + 25 + *(int32_t*)(hits[0] + 21) : nullptr;
+        CHECK(n == 1 && hits[0] == &t[disp] && s53[0] == 0xE8 && s53[5] == 0xEB && s53[6] == 0x05 && s53 + 7 == want,
+              "hooked dispatch: unique, screen 53 call + 7 = screen 52 call");
+    }
     {   // magic chests: the two StockCount calls of the missing-materials check, found by scan
         const uint8_t* hits[4];
         if (core::scan(&img[textVa], textSz, sigs["SIG_STOCK_COUNT"].c_str(), hits, 4) == 1) {

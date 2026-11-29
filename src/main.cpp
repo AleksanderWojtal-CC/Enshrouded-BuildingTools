@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.0"
+#define MOD_VERSION "0.35.1-dev1"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -794,6 +794,9 @@ static const char* SIG_PLAY_UI_CALL = "EB 05 E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? E8 ??
 // Screen dispatch inside it: screen 52 (TechGallery, a developer test screen) calls
 // the function at the je target, screen 53 (YcPlayground) the next one.
 static const char* SIG_SCREEN_DISPATCH = "48 8B 45 80 0F B6 08 83 E9 34 0F 84 ?? ?? ?? ?? 83 F9 01 0F 84";
+// The same dispatch with "sub ecx,34h; je <screen 52>" left out: Creative Mode 3.2
+// replaces those 9 bytes with a jmp (its hud.modeDispatch hook).
+static const char* SIG_SCREEN_DISPATCH_HOOKED = "48 8B 45 80 0F B6 08 ?? ?? ?? ?? ?? ?? ?? ?? ?? 83 F9 01 0F 84";
 // toggleHudScreen(ui ctx, screen): queues a screen change ("[GameUi] toggleHudScreen to
 // %k" in the game log); the game then switches input and cursor like for its own menus.
 static const char* SIG_TOGGLE_SCREEN =
@@ -6271,6 +6274,15 @@ static uint8_t* find_screen52_call(uint8_t* pu) {
     if (uint8_t* disp = find_unique("ScreenDispatch", SIG_SCREEN_DISPATCH)) {
         uint8_t* je = disp + 10;                                 // 0F 84 rel32 -> E8 <screen 52>
         return je + 6 + *(int32_t*)(je + 2);
+    }
+    if (uint8_t* disp = find_unique("ScreenDispatchHooked", SIG_SCREEN_DISPATCH_HOOKED)) {
+        uint8_t* je53 = disp + 19;                               // 0F 84 rel32 -> E8 <screen 53>
+        uint8_t* s53 = je53 + 6 + *(int32_t*)(je53 + 2);
+        uint8_t* s52 = s53 + 7;                                  // E8 <53> EB 05 E8 <52>
+        if (readable(s53, 12) && s53[0] == 0xE8 && s53[5] == 0xEB && s53[6] == 0x05 && s52[0] == 0xE8) {
+            log_bytes("  ScreenDispatch: its screen 52 compare changed by another mod; found through screen 53, dispatch at", disp, 21);
+            return s52;
+        }
     }
     if (!pu) return nullptr;
     // its unwind entry covers only the prologue (the body is split off), so search a fixed

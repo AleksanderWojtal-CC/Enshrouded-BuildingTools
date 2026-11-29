@@ -3,6 +3,10 @@
 Each `## x.y.z` section is used as the release notes on GitHub and as the file
 changelog on Nexus Mods, so keep it short and written for players.
 
+## 0.35.1-dev1
+
+- Settings menu and tools wheel work again with Creative Mode 3.2 (#63; found by James/Frostdev)
+
 ## 0.35.0
 
 - **Place items from the hotbar**: select a simple item in the hotbar (a material,
