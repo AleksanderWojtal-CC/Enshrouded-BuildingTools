@@ -113,7 +113,7 @@ static void binary_checks(const char* exe) {
     CHECK(0x2db838 + 81 == 0x2db889, "server branch sits directly before the placement call");
     {   // Creative Mode 3.2 puts a 9-byte jmp over "sub ecx,34h; je <screen 52>" (#63)
         std::vector<uint8_t> t(&img[textVa], &img[textVa] + textSz);
-        const uint32_t disp = 0xc60a1b - textVa;
+        const uint32_t disp = 0xc70d28 - textVa;
         const uint8_t* je52 = &t[disp + 10];
         const uint8_t* want = je52 + 6 + *(int32_t*)(je52 + 2);
         const uint8_t jmp[9] = {0xE9, 0x11, 0x22, 0x33, 0x44, 0x90, 0x90, 0x90, 0x90};
