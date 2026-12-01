@@ -182,7 +182,7 @@ material picker follows the player's own setting.
 Server and players should run the same version of the mod.
 
 [b]Compatibility[/b]
-Built for Patch #1 (1.0.1.0, 2026-11-02), also works with Hotfix #4 (1.0.1.1, 2026-11-03) and Hotfix #5 (1.0.1.2, 2026-11-04); use 0.24.0 or older only with the original 1.0 client. After a game update the mod disables itself
+Built for the Enshrouded update of 1 December 2026 (client and dedicated server). 0.35.1 and older do not work with that update: please update to 0.35.2 or newer. After a game update the mod disables itself
 safely if the game code changed; check BuildingTools.log.
 Multiplayer: dedicated servers are supported (see Install). In a game hosted by a player
 (not a dedicated server) the mod runs in the host's game, and per-player settings are not

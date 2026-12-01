@@ -4,6 +4,7 @@ This is the design overview. Exact addresses and the research history are in
 [reverse-engineering-notes.md](reverse-engineering-notes.md). All addresses are RVAs in the
 2026-10-20 1.0 client unless noted; the 0.24.1 section of the notes lists what moved in
 Patch #1 (1.0.1.0); Hotfix #4 (1.0.1.1) and Hotfix #5 (1.0.1.2) needed no changes.
+The update of 2026-12-01 moved many struct fields and code sites; 0.35.2 follows it (see the reverse-engineering notes, "0.35.2").
 
 ## Loading
 

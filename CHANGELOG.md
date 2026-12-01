@@ -3,6 +3,16 @@
 Each `## x.y.z` section is used as the release notes on GitHub and as the file
 changelog on Nexus Mods, so keep it short and written for players.
 
+## 0.35.2
+
+- Works with the Enshrouded update of 1 December 2026. The update moved much of the game
+  code and data the mod uses, so 0.35.1 and older are not compatible with it: the mod finds
+  the new places itself, and every feature is back (building tools, blueprints, objects,
+  menus, the tools wheel, magic chests and placing items from the hotbar).
+- Placing items from the hotbar uses the game's new dropped-item data, so a placed item is
+  picked up exactly as one dropped by the game.
+- Dedicated servers: works with the updated server as well.
+
 ## 0.35.1
 
 - The settings menu and the tools wheel work again next to Creative Mode 3.2 (before,

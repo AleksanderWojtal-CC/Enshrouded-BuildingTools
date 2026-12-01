@@ -1,6 +1,12 @@
 Enshrouded Building Tools 0.30.0
 ================================
 
+Game version
+  Built for the Enshrouded update of 1 December 2026 (client and dedicated
+  server). 0.35.1 and older do not work with that update: use 0.35.2 or newer.
+  After a game update the mod turns itself off safely if the game code it uses
+  changed; BuildingTools.log says what was not found.
+
 Files in the game folder
   dinput8.dll           the mod (Windows loads it with the game; with the
                         Shroudforge download: mods\building-tools\BuildingTools.dll)
