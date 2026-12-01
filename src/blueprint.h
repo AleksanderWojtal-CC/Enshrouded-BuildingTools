@@ -339,7 +339,7 @@ static uint8_t bp_save_box(void* ctx, void* state, const CursorXf& tmpl) {
             }
     g_refundN = 0; g_refundList = nullptr;              // the probes queue no refund
     // the item of every material (the game's refund builder) and what building it costs
-    void* reg = *(void**)((uint8_t*)ctx + 0xf8);
+    void* reg = *(void**)((uint8_t*)ctx + kCtxRegistry);
     for (int q = 0; q < h.nm; q++) {
         static uint32_t cnt[256]; memset(cnt, 0, sizeof cnt);
         cnt[h.m[q].mat] = 4096;
@@ -360,9 +360,9 @@ static uint8_t bp_save_box(void* ctx, void* state, const CursorXf& tmpl) {
             }
         if (h.m[q].item && g_bpItemReg && !it)
             LOG(.str("  material ").x(h.m[q].mat).str(": item ").x(h.m[q].item).str(" not found by id (the build will leave it out)"));
-        else if (it && readable(it, 0x4b8) && (!bp_block_item(it) || it[0x454] != h.m[q].mat))
+        else if (it && readable(it, 0x4bc) && (!bp_block_item(it) || it[0x458] != h.m[q].mat))
             LOG(.str("  material ").x(h.m[q].mat).str(": item ").x(h.m[q].item).str(" is kind ").i(item_kind(it))
-                .str(" material ").x(it[0x454]).str(" (the build uses the item's own material or leaves it out)"));
+                .str(" material ").x(it[0x458]).str(" (the build uses the item's own material or leaves it out)"));
     }
     LOG(.str("blueprint save: ").i(filled).str(" blocks, ").i(partial).str(" cells less than half full left out, ")
         .i(h.nm).str(" materials, probed in ").u(GetTickCount() - t0).str(" ms"));
@@ -426,11 +426,11 @@ static int bp_map(void* ctx, int* mat, CostEntry* tmpl) {
 struct BpItem { uint32_t id; uint8_t mat; uint8_t* p; };
 static BpItem g_bpItemCache[128]; static int g_bpItemN = 0;
 static bool bp_block_item(const uint8_t* it) {
-    return it && readable(it, 0x4b8) && item_kind(it) == ITEM_SHAPE && it[0x454] >= 0x80;
+    return it && readable(it, 0x4bc) && item_kind(it) == ITEM_SHAPE && it[0x458] >= 0x80;
 }
 static uint8_t* bp_find_item(uint8_t* pdata, uint32_t id, uint8_t mat) {
     auto match = [&](const uint8_t* c) {
-        return *(const uint32_t*)c == id && (mat ? c[0x454] == mat : c[0x454] >= 0x80) && bp_block_item(c);
+        return *(const uint32_t*)c == id && (mat ? c[0x458] == mat : c[0x458] >= 0x80) && bp_block_item(c);
     };
     if (match(pdata)) return pdata;
     for (int q = 0; q < g_bpItemN; q++) if (g_bpItemCache[q].id == id && g_bpItemCache[q].mat == mat) return g_bpItemCache[q].p;
@@ -443,9 +443,9 @@ static uint8_t* bp_find_item(uint8_t* pdata, uint32_t id, uint8_t mat) {
         const DWORD okProt = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE;
         if (mi.State != MEM_COMMIT || !(mi.Protect & okProt) || (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS))) continue;
         uint8_t* lo = (uint8_t*)mi.BaseAddress; uint8_t* hi = lo + mi.RegionSize;
-        if (hi - lo < 0x460) continue;
+        if (hi - lo < 0x464) continue;
         scanned += mi.RegionSize;
-        for (uint8_t* c = lo + (((uintptr_t)pdata - (uintptr_t)lo) & 7); c + 0x460 <= hi; c += 8)
+        for (uint8_t* c = lo + (((uintptr_t)pdata - (uintptr_t)lo) & 7); c + 0x464 <= hi; c += 8)
             if (match(c)) { found = c; break; }
         if (scanned > (512ull << 20)) break;              // never more than 512 MB
     }
@@ -474,12 +474,12 @@ static uint8_t* bp_block_of_material(uint8_t* anchor, uint8_t mat) {
         const DWORD okProt = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE;
         if (mi.State != MEM_COMMIT || !(mi.Protect & okProt) || (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS))) continue;
         uint8_t* lo = (uint8_t*)mi.BaseAddress; uint8_t* hi = lo + mi.RegionSize;
-        if (hi - lo < 0x4b8) continue;
+        if (hi - lo < 0x4bc) continue;
         scanned += mi.RegionSize;
-        for (uint8_t* c = lo + (((uintptr_t)anchor - (uintptr_t)lo) & 7); c + 0x4b8 <= hi; c += 8) {
-            if (c[0x454] != mat || !c[0x440] || !*(const uint32_t*)c) continue;      // as item_kind: small building shape
-            if (!(*(const uint64_t*)(c + 0x458) | *(const uint64_t*)(c + 0x460))) continue;
-            if (*(const uint64_t*)(c + 0x468) | *(const uint64_t*)(c + 0x470)) continue;
+        for (uint8_t* c = lo + (((uintptr_t)anchor - (uintptr_t)lo) & 7); c + 0x4bc <= hi; c += 8) {
+            if (c[0x458] != mat || !c[0x444] || !*(const uint32_t*)c) continue;      // as item_kind: small building shape
+            if (!(*(const uint64_t*)(c + 0x45c) | *(const uint64_t*)(c + 0x464))) continue;
+            if (*(const uint64_t*)(c + 0x46c) | *(const uint64_t*)(c + 0x474)) continue;
             if (++tried > 4096) break;
             if (g_bpItemById(*(const uint32_t*)c, g_bpItemReg) == c) { found = c; break; }
         }
@@ -510,7 +510,7 @@ static uint8_t bp_fill(CostList* list, void* ctx, void* state, uint8_t* pdata, c
         }
     }
     if (!g_caveForce) { LOG(.str("blueprint build: no blit patch")); return 0; }
-    LOG(.str("  blueprint: material in hand item ").x(*(uint32_t*)pdata).str(" material ").x(pdata[0x454]));
+    LOG(.str("  blueprint: material in hand item ").x(*(uint32_t*)pdata).str(" material ").x(pdata[0x458]));
     // Each material by its saved item id, straight from the game's item data (the same in
     // every world; the refund builder gave nothing for materials not found yet in a new
     // world, 0.32.0-dev4). Only a file without item ids goes through the refund builder.
@@ -525,7 +525,7 @@ static uint8_t bp_fill(CostList* list, void* ctx, void* state, uint8_t* pdata, c
             if (bp_block_item(it)) item[q] = it;
             else {
                 if (it) LOG(.str("  blueprint: item ").x(bm.item).str(" is not a building block (kind ").i(item_kind(it))
-                            .str(" material ").x(readable(it, 0x458) ? it[0x454] : 0).str(") ")
+                            .str(" material ").x(readable(it, 0x45c) ? it[0x458] : 0).str(") ")
                             .str(bp_item_name_cached(bm.item) ? bp_item_name_cached(bm.item) : ""));
                 else LOG(.str("  blueprint: item ").x(bm.item).str(" not in the item registry"));
                 // a file that saved a material's refund item (0.33.1 and older, issue #61): the
@@ -548,7 +548,7 @@ static uint8_t bp_fill(CostList* list, void* ctx, void* state, uint8_t* pdata, c
             if (mat[q] >= 0) item[q] = bp_find_item(pdata, *(uint32_t*)(tmpl[q].b + 0x10), (uint8_t)mat[q]);
         }
         if (!item[q]) { missing++; mat[q] = -1; LOG(.str("  blueprint material ").i(q).str(": item ").x(bm.item).str(" not found")); continue; }
-        mat[q] = item[q][0x454];
+        mat[q] = item[q][0x458];
         g_bpMatByte[q] = (uint8_t)mat[q];
         LOG(.str("  blueprint material ").i(q).str(": item ").x(bm.item).str(" saved as ").x(bm.mat).str(" -> ").x(mat[q]));
     }

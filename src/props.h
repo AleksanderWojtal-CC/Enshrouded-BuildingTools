@@ -164,11 +164,13 @@ static void install_props() {
     if (g_objKeysMigrated) LOG(.str("object keys: the dev4 defaults (arrows, numpad 4/6/8/2/7/9) moved to the numpad layout"));
     auto rel = [](uint8_t* at) -> uint8_t* { return at && at[0] == 0xE8 ? at + 5 + *(int32_t*)(at + 1) : nullptr; };
     uint8_t* sig = g_cxClientRet ? find_unique("PropCheckCall", SIG_PROP_CHECK_CALL) : nullptr;
-    uint8_t* sites[2] = { sig ? sig + 0x17 : nullptr, sig ? sig + 0x57 : nullptr };
+    uint8_t* sites[2] = { sig ? sig + 0x17 : nullptr, nullptr };
     uint8_t* fn = rel(sites[0]);
+    // the second call follows 0x3e..0x50 bytes later (+0x57 on 1.0.1.2, +0x5a since the 2026-12-01 update)
+    for (int o = 0x50; fn && o < 0x70 && !sites[1]; o++) if (rel(sig + o) == fn) sites[1] = sig + o;
     // both calls go to the check, a little after the cursor transform call
     const bool ok = fn && rel(sites[1]) == fn && sig > g_cxClientRet && sig - g_cxClientRet < 0x200 &&
-                    !memcmp(fn, "\x48\x89\x5C\x24\x18\x4C\x89\x4C\x24\x20", 10);
+                    !memcmp(fn, "\x4C\x89\x4C\x24\x20\x48\x89\x4C\x24\x08", 10);
     if (ok) {
         g_propCheckOrig = (PropCheckFn)fn;
         g_propCheckRet[0] = sites[0] + 5; g_propCheckRet[1] = sites[1] + 5;
@@ -217,7 +219,7 @@ static const char* const kPropMatch[3] = { "neither ghost", "moved already", "mo
 static void prop_encode_begin(uint8_t* src, uint8_t flags, PropSent* ps) {
     ps->on = false;
     static uint64_t prevDigital = 0;
-    const uint64_t d = src ? *(uint64_t*)(src + 0x3a8) : 0;
+    const uint64_t d = src ? *(uint64_t*)(src + kInDigital) : 0;
     const bool click = (d & ~prevDigital & 1) != 0;   // MainhandAction pressed in this packet
     prevDigital = d;
     const PropGhost g = prop_last();

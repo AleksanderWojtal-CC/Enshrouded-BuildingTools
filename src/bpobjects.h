@@ -16,13 +16,14 @@
 // one the game's item lookup e94470 knows; index 610 in 1.0.1.2).
 //
 // Placing them: PlaceProp (objects.h's g_placePropOrig) with the blueprint system's building
-// context (the same struct the prop system passes: item registry +0x28, undo +0xe8 / +0xf0).
+// context (the same struct the prop system passes: item registry +0x28, undo +0xd8 / +0xe0;
+// +0xe8 / +0xf0 before the 2026-12-01 update).
 
 static const char* SIG_BP_COMFORT_READ = "4C 8B 45 90 48 8D 95 A0 00 00 00 49 8B CF 45 8B 00 E8 ?? ?? ?? ?? 84 C0";        // call at +0x11 (9b83d0)
 static const char* SIG_BP_QUERY_CREATE = "48 8B CB 48 89 7C 24 20 E8 ?? ?? ?? ?? 48 8B 4D B8 8B 9D 90 03 00 00 48 85 C9";   // call at +8 (9600c0)
 static const char* SIG_BP_ENTITY_GET   = "42 8B 1C 2B 8B D3 E8 ?? ?? ?? ?? 48 8B F0 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B 55 48"; // call at +6 (9b25f0)
 static const char* SIG_BP_QUERY_FREE   = "44 8B C3 48 8B CF 8B 10 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 4D B8";        // call at +8 (960390)
-static const char* SIG_BP_LOCAL_BOUNDS = "48 8B D7 48 8D 4C 24 40 E8 ?? ?? ?? ?? 0F 10 87 C0 03 00 00 48 8B D7 48 8D 8D C0 03 00 00";   // call at +8 (494210, place_prop)
+static const char* SIG_BP_LOCAL_BOUNDS = "48 8B D7 48 8D 4C 24 40 E8 ?? ?? ?? ?? 0F 10 87 ?? 03 00 00 48 8B D7 48 8D 8D ?? 03 00 00";   // call at +8 (494210, place_prop)
 static const char* SIG_BP_LOCA_TEXT    = "48 8D 48 48 E8 ?? ?? ?? ?? 8B D0 48 8D 4C 24 38 E8 ?? ?? ?? ?? 0F 10 44 24 38";   // call at +0x10 (aff9f0)
 static const char* SIG_BP_ITEM_BY_ID   = "8B 7F 38 8B CF E8 ?? ?? ?? ?? 0F 57 C0 4C 89 65 58 0F 57 C9 66 0F 7F 45 60";        // call at +5 (e94470, dismantle)
 
@@ -295,8 +296,8 @@ static bool bp_probe_request(const I3* c, const float* step, void* ctx, void* st
 typedef uint8_t (*PlacePropFn)(void* ctx, uint8_t* info, uint32_t item);
 static PlacePropFn g_placePropOrig = nullptr;        // objects.h finds it
 static volatile LONG g_bpObjRecord = 0;              // obj_rec_check (objects.h): record the blueprint's objects
-// Logic objects (item flag 0x80000 at +0x5d8: doors, windows, wirable things) make PlaceProp send
-// a LogicEntityPlacedEvent through the context's +0xe0: the event writer of the prop system's
+// Logic objects (item flag 0x80000 at +0x5dc: doors, windows, wirable things) make PlaceProp send
+// a LogicEntityPlacedEvent through the context's +0xd0 (+0xe0 before the 2026-12-01 update): the event writer of the prop system's
 // dependencies, which the blueprint system does not have (null: crash at 9c3760, 0.32.0-dev10).
 // Writing into another system's buffer is not safe (961470 appends without locks), so the mod
 // hands PlaceProp a writer of its own: +0xb8 the event type index (u16), +0x1b8 the buffer
@@ -307,7 +308,7 @@ struct BpEventBuf { uint8_t* data; uint64_t cap; uint32_t used; uint32_t pad; };
 alignas(16) static uint8_t g_bpEvData[512];
 static BpEventBuf g_bpEvBuf = { g_bpEvData, sizeof g_bpEvData, 0, 0 };
 alignas(16) static uint8_t g_bpEvWriter[0x200];
-static bool bp_logic_item(const uint8_t* it) { return (*(const uint32_t*)(it + 0x5d8) & 0x80000) != 0; }
+static bool bp_logic_item(const uint8_t* it) { return (*(const uint32_t*)(it + 0x5dc) & 0x80000) != 0; }
 static bool bp_logic_object(void*, const uint8_t*) { return false; }   // placed with the mod's writer (bp_place_object)
 // An item's local bounds as the prop system gives them to PlaceProp (494210: float4 min, float4 max).
 typedef void (*BpLocalBoundsFn)(float* out, uint8_t* item);
@@ -369,13 +370,13 @@ static bool bp_place_object(void* ctx, uint32_t item, const double* posM, const 
     uint8_t* it = g_bpItemById(item, g_bpItemReg);
     if (!it || !prop_item(it) || bp_logic_object(ctx, it)) return false;
     alignas(16) uint8_t info[0x50] = {};
-    memcpy(info, it + 0x3c0, 16);                        // the placed entity template
+    memcpy(info, it + 0x3c4, 16);                        // the placed entity template
     for (int a = 0; a < 3; a++) *(float*)(info + 0x10 + a * 4) = (float)posM[a];
     memcpy(info + 0x1c, rot, 16);
     float mn[3] = { -0.25f, -0.25f, -0.25f }, mx[3] = { 0.25f, 0.25f, 0.25f };
     bp_item_bounds(it, mn, mx);                          // local bounds (as the prop system passes them)
     for (int a = 0; a < 3; a++) { *(float*)(info + 0x2c + a * 4) = mn[a]; *(float*)(info + 0x38 + a * 4) = mx[a]; }
-    void** evSlot = (void**)((uint8_t*)ctx + 0xe0);
+    void** evSlot = (void**)((uint8_t*)ctx + kCtxEventWriter);
     void* evSaved = *evSlot;
     const bool logic = bp_logic_item(it) && !evSaved;
     if (logic) {
