@@ -16,7 +16,8 @@
 //   (the item itself) is paid by the game as usual; nothing else is changed.
 
 static const uint32_t kHashCurrentTransform = 0x027ac564;   // keen::ecs::CurrentTransform (low 32 bits of the reflection hash)
-static const uint32_t kHashPickupItem       = 0x08775a90;   // keen::ecs::PickupItem (0x1c)
+static const uint32_t kHashPickupItem       = 0xc6bfba33;   // keen::ecs::DynamicRuntimePickupItem (0x8: PickupItemData {itemId, level, rarity, amount +6});
+                                                              // since the Dec 2026 update the game spawns dropped items with this, not PickupItem (0x08775a90)
 static const uint32_t kHashPickupModelSetup = 0xba7e7a9e;   // keen::ecs::PickupItemModelSetup (tag, 1 byte)
 
 struct PiSpawnEntry { uint32_t hash; uint32_t pad; void* data; uint64_t size; };   // 0x18, the spawn's component list
@@ -75,15 +76,15 @@ static uint32_t* pi_prop_spawn_hook(void* writer, uint32_t* out, uint32_t a, uin
     uint8_t tpl[16];
     if (!item || !list || !readable(list, 16) || list->n > 30 || !readable(list->e, list->n * sizeof(PiSpawnEntry)) || !pi_template(tpl))
         return g_piSpawn(writer, out, a, b, guid, list, c, d);
-    // PickupItem {itemId, ItemReference (left 0, as the game's spawner), level, rarity, amount}
-    alignas(8) uint8_t pick[0x1c] = {};
+    // DynamicRuntimePickupItem {itemId, level, rarity, amount}
+    alignas(8) uint8_t pick[8] = {};
     *(uint32_t*)pick = item;
-    *(uint16_t*)(pick + 0x1a) = 1;
+    *(uint16_t*)(pick + 6) = 1;
     alignas(8) uint8_t tag[8] = {};
     PiSpawnEntry e[32]; uint64_t n = 0;
     for (uint64_t k = 0; k < list->n; k++) if (list->e[k].hash == kHashCurrentTransform) e[n++] = list->e[k];
     if (n != 1) { LOG(.str("place items: no transform in the object's spawn (").u(list->n).str(" components): placed as an object")); return g_piSpawn(writer, out, a, b, guid, list, c, d); }
-    e[n++] = PiSpawnEntry{ kHashPickupItem, 0, pick, 0x1c };
+    e[n++] = PiSpawnEntry{ kHashPickupItem, 0, pick, 8 };
     e[n++] = PiSpawnEntry{ kHashPickupModelSetup, 0, tag, 1 };
     PiSpawnList mine = { e, n };
     uint32_t* r = g_piSpawn(writer, out, a, b, tpl, &mine, c, d);
@@ -112,8 +113,8 @@ static void pi_dump_items(void* reg) {
     if (h == INVALID_HANDLE_VALUE) return;
     auto put = [&](Buf& b) { b.str("\r\n"); DWORD w; WriteFile(h, b.s, b.n, &w, nullptr); };
     { Buf b; b.str("# Building Tools " MOD_VERSION " item list: id name cat=category flags=ItemFlags slot=equipment slot consume=placementConsume")
-          .str(" placed=placedEntity(item+0x3c0) pickupTpl=overridePickupEntity(+0x28) pickupModels=count(+0x20) icon=iconModel(+0x57c)")
-          .str(" visual=visualModel(+0x158) visualEntity(+0x148) cursor=cursorModel(+0x36c) pide=pidEntity(+0x54c) stack=maxStackSize"); put(b); }
+          .str(" placed=placedEntity(item+0x3c4) pickupTpl=overridePickupEntity(+0x28) pickupModels=count(+0x20) icon=iconModel(+0x580)")
+          .str(" visual=visualModel(+0x158) visualEntity(+0x148) cursor=cursorModel(+0x370) pide=pidEntity(+0x550) stack=maxStackSize"); put(b); }
     int n = 0, placed = 0, icon = 0;
     for (uint64_t i = 0; i < cap; i++) {
         if (!((bits[i >> 6] >> (i & 63)) & 1)) continue;
@@ -124,14 +125,14 @@ static void pi_dump_items(void* reg) {
         const char* nm = (const char*)(it + 0x820) + off;
         if (off && len && len < 120 && readable(nm, len)) for (uint32_t k = 0; k < len && nm[k]; k++) b.c(nm[k] > ' ' && nm[k] < 127 ? nm[k] : '_');
         else b.c('?');
-        b.str(" cat=").u(it[0xcc]).str(" flags=").x(*(uint32_t*)(it + 0x5d8)).str(" slot=").u(it[0x104]).str(" consume=").u(it[0x43c]);
+        b.str(" cat=").u(it[0xcc]).str(" flags=").x(*(uint32_t*)(it + 0x5dc)).str(" slot=").u(it[0x104]).str(" consume=").u(it[0x440]);
         auto g = [&](const char* k, int o) { b.c(' ').str(k); if (pi_zero(it + o)) b.c('-'); else pi_guid(b, it + o); };
-        g("placed=", 0x3c0); g("pickupTpl=", 0x28);
+        g("placed=", 0x3c4); g("pickupTpl=", 0x28);
         b.str(" pickupModels=").u(*(uint32_t*)(it + 0x24));
-        g("icon=", 0x57c); g("visual=", 0x158); g("visualEntity=", 0x148); g("cursor=", 0x36c); g("pide=", 0x54c);
+        g("icon=", 0x580); g("visual=", 0x158); g("visualEntity=", 0x148); g("cursor=", 0x370); g("pide=", 0x550);
         b.str(" stack=").u(*(uint16_t*)(it + 0x14));
         put(b);
-        n++; placed += !pi_zero(it + 0x3c0); icon += !pi_zero(it + 0x57c);
+        n++; placed += !pi_zero(it + 0x3c4); icon += !pi_zero(it + 0x580);
     }
     CloseHandle(h);
     LOG(.str("place items: ").i(n).str(" items written to BuildingTools-items.txt (").i(placed).str(" with an object template, ").i(icon).str(" with an icon model)"));
@@ -203,14 +204,14 @@ typedef uint32_t* (*PiCurEntFn)(void* sys, void* tmp);
 typedef void*    (*PiTx1Fn)(void* tx);
 typedef void*    (*PiTxBeginFn)(void* tx, void* info);
 typedef uint8_t* (*PiRemoveFn)(uint8_t* out, void* tx, uint32_t inventory, uint32_t item, uint32_t count);
-typedef uint64_t (*PiTakeFn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+typedef uint64_t (*PiTakeFn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);   // 9 arguments since the Dec 2026 update (a new 5th)
 static PiHandInstFn g_piHandInst = nullptr;
 static PiItemByIdFn g_piItemById = nullptr;
 static PiInspectFn  g_piInspect = nullptr;
 static PiSlotItemFn g_piSlotItem = nullptr;
 static PiWriterFn   g_piWriter = nullptr;
 static PiCurEntFn   g_piCurEnt = nullptr;
-static PiTx1Fn      g_piInfoInit = nullptr, g_piTxInit = nullptr, g_piTxCommit = nullptr, g_piTxAbort = nullptr, g_piTxFree = nullptr;
+static PiTx1Fn      g_piTxInit = nullptr, g_piTxCommit = nullptr, g_piTxAbort = nullptr, g_piTxFree = nullptr;
 static PiTxBeginFn  g_piTxBegin = nullptr;
 static PiRemoveFn   g_piRemove = nullptr;
 static PiTakeFn     g_piTake = nullptr;
@@ -219,7 +220,7 @@ static PiTakeFn     g_piTake = nullptr;
 // category is scaled (BuildTools 6, Ammunition 8, Materials 9), replaces it with
 // 3c9ff0(rng, amount, multiplier, maxStack): amount * multiplier rounded at random, at least 1, at most
 // a stack. The multiplier is the world setting e9a1e0(x) = [[x]+0x90]+0x38 (float), x = the grant's
-// 5th argument. No flag skips it. So a placed pickup of a scaled category gets amount 0: 0 * any
+// 6th argument (5th before the Dec 2026 update). No flag skips it. So a placed pickup of a scaled category gets amount 0: 0 * any
 // multiplier = 0 -> clamped to exactly 1, by the game itself, after save/reload and without the mod.
 // Other categories are not scaled and keep amount 1 (an amount of 0 there would give nothing).
 typedef bool (*PiScaledFn)(uint8_t category);
@@ -253,12 +254,12 @@ static void pi_mode_off(const char* why) {
 static const char* pi_why_not(const uint8_t* it, uint32_t pide) {
     if (!it || !readable(it, 0x828)) return "unknown item";
     if (pide) return "has per-item data (durability, gems, upgrades)";
-    const uint32_t fl = *(const uint32_t*)(it + 0x5d8);
+    const uint32_t fl = *(const uint32_t*)(it + 0x5dc);
     if (fl & 0x2) return "has per-item data (HasPIDE)";
     if (fl & 0x4) return "a container";
     if (fl & 0x8) return "a blueprint";
     if (fl & 0x100) return "an NPC";
-    if (!pi_zero(it + 0x3c0)) return "a placeable object (use object placement)";
+    if (!pi_zero(it + 0x3c4)) return "a placeable object (use object placement)";
     const uint8_t slot = it[0x104];                  // EquipmentSlotType: 0 none, 6 Arrow, 8 FishingBait, 36 Consumable
     if (slot != 0 && slot != 6 && slot != 8 && slot != 36) return "equipment (weapon, tool, armour, building material)";
     return nullptr;
@@ -346,9 +347,9 @@ static bool pi_phys_world_ok(void* w) {
     return a ? readable(a, 8) : (b && readable(b, 8));
 }
 static void pi_sys_seen(uint8_t* sys) {
-    if (!sys || !readable(sys + 0x198, 8) || !readable(sys + 0x5b0, 0x20)) return;
+    if (!sys || !readable(sys + 0x1a0, 8) || !readable(sys + 0x5c0, 0x20)) return;
     PiSysCap c = {};
-    c.world = *(void**)(sys + 0x198); c.self = *(const uint32_t*)(sys + 0x5c8); c.f5b0 = sys[0x5b0]; c.vox = g_objWorld;
+    c.world = *(void**)(sys + 0x1a0); c.self = *(const uint32_t*)(sys + 0x5d8); c.f5b0 = sys[0x5c0]; c.vox = g_objWorld;
     if (!c.world || !c.self) return;                   // a half set-up frame: keep the last good capture
     const PiSysCap o = g_piCap;
     if (o.world == c.world && o.self == c.self && o.f5b0 == c.f5b0 && (o.vox == c.vox || !c.vox)) return;
@@ -359,13 +360,13 @@ static void pi_sys_seen(uint8_t* sys) {
             .str(", player entity ").x(c.self).str(", voxel world ").x((uint64_t)c.vox).str(c.vox ? "" : " (not known yet, adopted at the first aim)"));
 }
 static void pi_phys_seen(const uint8_t* q, uint8_t* sys) {
-    if (!g_piPhysRay || !q || !sys || q[3] == 5 || !readable(sys + 0x198, 8) || !readable(sys + 0x5b0, 0x20) || !readable(q, 0x10)) return;
-    void* w = *(void**)(sys + 0x198);
+    if (!g_piPhysRay || !q || !sys || q[3] == 5 || !readable(sys + 0x1a0, 8) || !readable(sys + 0x5c0, 0x20) || !readable(q, 0x10)) return;
+    void* w = *(void**)(sys + 0x1a0);
     if (!w || !readable(w, 0x1a8)) return;
     PiPhys p = {};
-    p.world = w; p.voxWorld = g_objWorld; p.self = *(const uint32_t*)(sys + 0x5c8);
+    p.world = w; p.voxWorld = g_objWorld; p.self = *(const uint32_t*)(sys + 0x5d8);
     p.flags = *(const uint32_t*)(q + 8);
-    if ((sys[0x5b0] & 4) && (p.flags & (1u << 13))) p.flags |= 1u << 14;
+    if ((sys[0x5c0] & 4) && (p.flags & (1u << 13))) p.flags |= 1u << 14;
     p.mode = (uint8_t)(q[0xc] | 4); p.tick = GetTickCount();
     const bool changed = p.world != g_piPhys.world || p.self != g_piPhys.self || p.flags != g_piPhys.flags || p.mode != g_piPhys.mode;
     InterlockedIncrement(&g_piPhysSeq); g_piPhys = p; InterlockedIncrement(&g_piPhysSeq);
@@ -499,9 +500,9 @@ static int pi_phys_cast(const int64_t* cam, const double* fwd, double range, PiA
 static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, uint8_t* sys, const uint8_t* ray) {
     (void)out;
     pi_phys_seen(q, sys);
-    if (!sys || !ray || !readable(sys + 0x640, 0x40) || !readable(ray, 0x20) || !g_piMode || !pi_available()) return;
+    if (!sys || !ray || !readable(sys + kSysCamPos, 0x40) || !readable(ray, 0x20) || !g_piMode || !pi_available()) return;
     const DWORD now = GetTickCount();
-    const int64_t* cam = (const int64_t*)(sys + 0x640);
+    const int64_t* cam = (const int64_t*)(sys + kSysCamPos);
     PiAim a = {};
     a.status = ray[0];
     const float* h = (const float*)(ray + 8);
@@ -517,11 +518,11 @@ static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, uint8_t* sys, c
     a.dist = finite ? core::core_sqrt((float)d2) : -1.0;
     a.ok = a.status == 0 && finite && (h[0] != 0.f || h[1] != 0.f || h[2] != 0.f) && a.dist <= kPiRange;
     bool onChar = false;
-    if (a.ok && readable(sys + 0x658, 0x24)) {           // dev9: the game's cursor ray on the own character: not an aim
-        const float* r = (const float*)(sys + 0x658);
+    if (a.ok && readable(sys + kSysCamRot, 0x24)) {           // dev9: the game's cursor ray on the own character: not an aim
+        const float* r = (const float*)(sys + kSysCamRot);
         const float x = r[0], y = r[1], z = r[2], w = r[3];
         const float fw[3] = { 2.f * (x * z + w * y), 2.f * (y * z - w * x), 1.f - 2.f * (x * x + y * y) };
-        const float cd = *(const float*)(sys + 0x678);
+        const float cd = *(const float*)(sys + kSysCamDist);
         if (cd >= 0.f && cd < 50.f) {
             float look[3];
             for (int k = 0; k < 3; k++) look[k] = (float)((double)cam[k] / core::kFix) + fw[k] * cd;
@@ -541,9 +542,9 @@ static void pi_cursor_seen(const uint8_t* out, const uint8_t* q, uint8_t* sys, c
         log_line(l);
     }
     // the drawn marker needs the camera of the frame (as with an object in hand)
-    cam_ring_push(sys, cam, (const float*)(sys + 0x658), now);
+    cam_ring_push(sys, cam, (const float*)(sys + kSysCamRot), now);
     g_cursorCamTick = now;
-    { float dd = *(const float*)(sys + 0x678); g_camDist = dd >= 0.f && dd < 50.f ? dd : 0.f; }
+    { float dd = *(const float*)(sys + kSysCamDist); g_camDist = dd >= 0.f && dd < 50.f ? dd : 0.f; }
     if (a.ok && g_cfg.drawBox) {
         int64_t m[3];
         for (int k = 0; k < 3; k++) m[k] = a.hit[k] + (int64_t)((double)a.nrm[k] * 0.05 * core::kFix);
@@ -827,7 +828,7 @@ static uint8_t* pi_hand_info_hook(uint32_t item, void* reg) {
             lastItem = h.item; lastSlot = *(uint64_t*)h.slot;
             const char* why = pi_why_not(it, h.pide);
             LOG(.str("place item: in hand item ").u(h.item).str(" slot ").x(*(uint32_t*)h.slot).c('/').u(h.slot[4]).str(" pide ").x(h.pide)
-                .str(it ? " cat " : "").u(it ? it[0xcc] : 0).str(" equip ").u(it ? it[0x104] : 0).str(" flags ").x(it ? *(uint32_t*)(it + 0x5d8) : 0)
+                .str(it ? " cat " : "").u(it ? it[0xcc] : 0).str(" equip ").u(it ? it[0x104] : 0).str(" flags ").x(it ? *(uint32_t*)(it + 0x5dc) : 0)
                 .str(why ? ": not placeable, " : ": can be placed").str(why ? why : ""));
         }
         g_piHand = h;
@@ -1000,8 +1001,7 @@ static void pi_server_place(uint8_t* act, uint8_t* ctx) {
         { Buf l; l.str("place item: template "); pi_guid(l, tpl); l.str(" (").str(how).str(") for item ").u(item); log_line(l); }
         // the transaction, built like the game's Trash handler
         alignas(16) uint8_t info[0x100] = {};
-        g_piInfoInit(info);
-        info[0] = 1;
+        info[0] = 1;                                 // the game's (inlined) init: all zero, then the word at +0 = 1
         *(void**)(info + 0x08) = sys;
         auto cp = [&](int to, int from) { *(uint64_t*)(info + to) = *(uint64_t*)(ctx + from); };
         cp(0x10, 0xd8); cp(0x18, 0xa8); cp(0x28, 0x160); cp(0x30, 0x148); cp(0x38, 0x190); cp(0x40, 0x168);
@@ -1038,12 +1038,12 @@ static void pi_server_place(uint8_t* act, uint8_t* ctx) {
             alignas(16) uint8_t xf[0x38] = {};
             memcpy(xf, g_piPos, 24); memcpy(xf + 0x18, g_piRot, 16);
             *(float*)(xf + 0x28) = *(float*)(xf + 0x2c) = *(float*)(xf + 0x30) = 1.f;
-            alignas(8) uint8_t pick[0x1c] = {};
+            alignas(8) uint8_t pick[8] = {};
             *(uint32_t*)pick = item;
-            pick[0x18] = it[0x17];                                 // rarity
-            *(uint16_t*)(pick + 0x1a) = amount;
+            pick[5] = it[0x17];                                    // rarity
+            *(uint16_t*)(pick + 6) = amount;
             alignas(8) uint8_t tag[8] = {};
-            PiSpawnEntry e[3] = { { kHashCurrentTransform, 0, xf, 0x38 }, { kHashPickupItem, 0, pick, 0x1c }, { kHashPickupModelSetup, 0, tag, 1 } };
+            PiSpawnEntry e[3] = { { kHashCurrentTransform, 0, xf, 0x38 }, { kHashPickupItem, 0, pick, 8 }, { kHashPickupModelSetup, 0, tag, 1 } };
             PiSpawnList list = { e, 3 };
             void* writer = g_piWriter(sys);
             uint32_t outEnt = 0;
@@ -1076,16 +1076,16 @@ static uint64_t pi_inspect_hook(uint8_t* act, uint8_t* ctx) {
     return g_piInspect(act, ctx);
 }
 // loot_pickup_item hands a pickup's item over (the entity being processed is the pickup)
-static uint64_t pi_take_hook(uint64_t out, uint64_t sys, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+static uint64_t pi_take_hook(uint64_t out, uint64_t sys, uint64_t a, uint64_t b, uint64_t x, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
     alignas(16) uint8_t tmp[16] = {};
     uint32_t* cur = sys ? g_piCurEnt((void*)sys, tmp) : nullptr;
     const uint32_t ent = cur && readable(cur, 4) ? *cur : 0;
     if (c && readable((void*)c, 8)) g_piLootSrc = *(void**)c;          // the multiplier's settings (see g_piScaled)
-    // the pickup's PickupItem (a = the grant's 3rd argument, +8): amount 0 = placed by the mod (dev6)
+    // the pickup's DynamicRuntimePickupItem (a = the grant's 3rd argument, +8): amount 0 = placed by the mod (dev6)
     const uint8_t* pk = a && readable((void*)(a + 8), 8) ? *(const uint8_t**)(a + 8) : nullptr;
-    const bool pkOk = pk && readable(pk, 0x1c);
-    const uint32_t pkItem = pkOk ? *(const uint32_t*)pk : 0; const uint16_t pkAmount = pkOk ? *(const uint16_t*)(pk + 0x1a) : 0xffff;
-    uint64_t r = g_piTake(out, sys, a, b, c, d, e, f);
+    const bool pkOk = pk && readable(pk, 8);
+    const uint32_t pkItem = pkOk ? *(const uint32_t*)pk : 0; const uint16_t pkAmount = pkOk ? *(const uint16_t*)(pk + 6) : 0xffff;
+    uint64_t r = g_piTake(out, sys, a, b, x, c, d, e, f);
     if (pkOk && pkAmount == 0) {
         float m = 0; const bool mk = pi_loot_mult(&m);
         Buf l; l.str("place item: pick-up gives 1 (multiplier ");
@@ -1122,18 +1122,21 @@ static void install_place_item_tool() {
     // server: the item actions
     uint8_t* ia = find_unique("PiItemActions", SIG_PI_ITEM_ACTIONS);
     uint8_t* slotFn = ia ? rel(ia + 0x25) : nullptr, *wrFn = ia ? rel(ia + 0x5d) : nullptr;
-    uint8_t* trash = ia ? rel(ia + 0xad) : nullptr;
-    uint8_t* inspSite = ia ? ia + 0xc3 : nullptr, *inspFn = rel(inspSite);
+    uint8_t* trash = ia ? rel(ia + 0xbe) : nullptr;                 // Dec 2026 update: the handlers' calls moved (Trash +0xbe, Inspect +0xd0)
+    uint8_t* inspSite = ia ? ia + 0xd0 : nullptr, *inspFn = rel(inspSite);
     uint8_t* rm = find_unique("PiRemoveItem", SIG_PI_REMOVE_ITEM);
     uint8_t* os = find_unique("PropSpawnCall", SIG_PI_PROP_SPAWN);
     bool ok = slotFn && wrFn && inspFn && rm && g_piItemById && g_piSpawn &&
-              trash && !memcmp(trash, "\x40\x55\x57\x41\x56\x48\x8D\xAC\x24\x90\x8D\xFF\xFF\xB8\x70\x73\x00\x00", 18);   // 4001c0 as on 1.0.1.2
+              trash && !memcmp(trash, "\x40\x55\x56\x57\x48\x8D\xAC\x24\x90\x8D\xFF\xFF\xB8\x70\x73\x00\x00", 17);   // 405410 since the Dec 2026 update
     if (ok) {
-        g_piInfoInit = (PiTx1Fn)rel(trash + 0x151); g_piCurEnt = (PiCurEntFn)rel(trash + 0x1c0);
-        g_piTxInit = (PiTx1Fn)rel(trash + 0x1f2); g_piTxBegin = (PiTxBeginFn)rel(trash + 0x202);
-        g_piTxCommit = (PiTx1Fn)rel(trash + 0x2c9); g_piTxAbort = (PiTx1Fn)rel(trash + 0x301); g_piTxFree = (PiTx1Fn)rel(trash + 0x30d);
-        ok = g_piInfoInit && g_piCurEnt && g_piTxInit && g_piTxBegin && g_piTxCommit && g_piTxAbort && g_piTxFree &&
-             !memcmp((uint8_t*)g_piInfoInit, "\x33\xC0\x66\xC7\x01\x00\x00", 7) && !memcmp((uint8_t*)g_piTxInit, "\x33\xD2\x33\xC0\x48\x89\x11", 7);
+        // Dec 2026 update: the info block's init is inlined now (all zero, then the word at +0 = 1), so
+        // pi_server_place only zeroes its buffer; the other calls moved
+        g_piCurEnt = (PiCurEntFn)rel(trash + 0x1f4);
+        g_piTxInit = (PiTx1Fn)rel(trash + 0x226); g_piTxBegin = (PiTxBeginFn)rel(trash + 0x236);
+        g_piTxCommit = (PiTx1Fn)rel(trash + 0x2ff); g_piTxAbort = (PiTx1Fn)rel(trash + 0x337); g_piTxFree = (PiTx1Fn)rel(trash + 0x343);
+        ok = g_piCurEnt && g_piTxInit && g_piTxBegin && g_piTxCommit && g_piTxAbort && g_piTxFree &&
+             !memcmp(trash + 0x1b6, "\x66\xC7\x45\xB0\x01\x00", 6) &&            // the inlined info init: word [info] = 1
+             !memcmp((uint8_t*)g_piTxInit, "\x33\xD2\x48\x8D\x81\x18\x01\x00\x00", 9);
     }
     if (ok && os && !memcmp(os - 7, "\x0F\xB6\x05", 3)) g_piSpawnFlag = os + *(int32_t*)(os - 4);
     if (ok) {
@@ -1141,23 +1144,23 @@ static void install_place_item_tool() {
         g_piServerOk = hook_calls(inspFn, (void*)&pi_inspect_hook, &inspSite, 1) == 1;
     }
     if (uint8_t* tk = find_unique("PiPickupTake", SIG_PI_PICKUP_TAKE)) {
-        uint8_t* site = tk + 0x34; uint8_t* fn = rel(site);
+        uint8_t* site = tk + 0x3d; uint8_t* fn = rel(site);
         if (fn && g_piCurEnt) { g_piTake = (PiTakeFn)fn; if (hook_calls(fn, (void*)&pi_take_hook, &site, 1) != 1) g_piTake = nullptr; }
-        // dev6: the grant 3fbd70 as on 1.0.1.2: e9a1e0 (multiplier) at +0x27d, category + amount, 3ca880 at
-        // +0x296, 3c9ff0 at +0x2b4 with its "at least 1" clamp (+0xa5)
-        uint8_t* scl = fn ? rel(fn + 0x296) : nullptr, *mul = fn ? rel(fn + 0x27d) : nullptr, *rnd = fn ? rel(fn + 0x2b4) : nullptr;
+        // dev6: the grant (400fd0 since the Dec 2026 update): eb9cc0 (multiplier) at +0x221, category + amount
+        // (DynamicRuntimePickupItem +6), 3cfc00 at +0x236, 3cf370 at +0x251 with its "at least 1" clamp (+0xa5)
+        uint8_t* scl = fn ? rel(fn + 0x236) : nullptr, *mul = fn ? rel(fn + 0x221) : nullptr, *rnd = fn ? rel(fn + 0x251) : nullptr;
         g_piAmountOk = fn && scl && mul && rnd &&
-            !memcmp(fn + 0x289, "\x41\x0F\xB6\x8D\xCC\x00\x00\x00\x44\x0F\xB7\x60\x1A", 13) &&
+            !memcmp(fn + 0x226, "\x41\x0F\xB6\x8D\xCC\x00\x00\x00\x0F\x28\xF0\x41\x0F\xB7\x7F\x06", 16) &&
             !memcmp(scl, "\x8D\x41\xFA\xA8\xFC\x75\x08\x80\xF9\x07\x74\x03\xB0\x01\xC3", 15) &&
             !memcmp(mul, "\x48\x8B\x81\x90\x00\x00\x00\xF3\x0F\x10\x40\x38\xC3", 13) &&
             !memcmp(rnd, "\x48\x89\x5C\x24\x08\x0F\x57\xC9", 8) &&
             !memcmp(rnd + 0xa5, "\x83\xF8\x01\x73\x0B\xB8\x01\x00\x00\x00", 10);
         if (g_piAmountOk) g_piScaled = (PiScaledFn)scl;
     }
-    // dev7: the physics ray (28caa0's a0e090 call at +0x28, grow fn lea at -0x1ca, free call at +0x25c)
+    // dev7: the physics ray (since the Dec 2026 update: a14ba0 call at +0x28, grow fn lea at -0x1d8, free call at +0xc1)
     if (uint8_t* ph = find_unique("PiPhysRay", SIG_PI_PHYS_RAY)) {
-        uint8_t* call = ph + 0x28, *lea = ph - 0x1ca, *fr = ph + 0x25c;
-        if (rel(call) && !memcmp(lea, "\x48\x8D\x05", 3) && !memcmp(lea + 7, "\x4C\x89\xBD\x90\x00\x00\x00", 7) &&
+        uint8_t* call = ph + 0x28, *lea = ph - 0x1d8, *fr = ph + 0xc1;
+        if (rel(call) && !memcmp(lea, "\x48\x8D\x05", 3) && !memcmp(lea - 7, "\x4C\x89\xBD\x90\x00\x00\x00", 7) &&
             !memcmp(fr - 0xb, "\x48\x8B\x8D\x90\x00\x00\x00\x48\x83\xE1\xFE", 11) && rel(fr) &&
             !memcmp(rel(call), "\x48\x83\xEC\x48\x0F\xB6\x84\x24\x80\x00\x00\x00", 12)) {
             g_piPhysRay = (PiPhysRayFn)rel(call); g_piPhysGrow = lea + 7 + *(int32_t*)(lea + 3); g_piPhysFree = (PiPhysFreeFn)rel(fr);

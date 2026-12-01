@@ -5,7 +5,7 @@
 // player_building_place_prop (2da200) runs on the place animation's ChangeVoxel event, pays
 // the object (PayCost, call sites found by SIG_PROP_PAY_A / _B; the cost list is the held item)
 // and calls PlaceProp (48ddd0, call site SIG_PROP_PLACE_CALL) with an info block: +0x00
-// placedEntity template guid (item +0x3c0), +0x10 float3 position (metres), +0x1c rotation
+// placedEntity template guid (item +0x3c4; +0x3c0 before the 2026-12-01 update), +0x10 float3 position (metres), +0x1c rotation
 // quaternion, +0x2c / +0x38 local bounds, +0x44 an extra id. PlaceProp spawns the entity, records
 // its undo step and sends BuildingPlaceEvent.
 //
@@ -30,10 +30,10 @@ static void* volatile g_objWorld = nullptr;        // client world (voxel query)
 struct ObjGhost { int64_t pos[3]; float rot[4]; uint8_t valid; DWORD tick; };
 static ObjGhost g_ghost;
 static bool prop_item(const uint8_t* it) {
-    if (!it || !readable(it + 0x3c0, 0x120)) return false;
+    if (!it || !readable(it + 0x3c4, 0x120)) return false;
     if (item_kind(it) != ITEM_OTHER) return false;                             // blocks, pieces, terrain
-    if (!(*(const uint64_t*)(it + 0x3c0) | *(const uint64_t*)(it + 0x3c8))) return false;   // EquipmentSetup.placedEntity
-    if (it[0x427]) return false;                                               // requiresAltarSlot (flame altar)
+    if (!(*(const uint64_t*)(it + 0x3c4) | *(const uint64_t*)(it + 0x3cc))) return false;   // EquipmentSetup.placedEntity
+    if (it[0x42b]) return false;                                               // requiresAltarSlot (flame altar)
     return true;
 }
 static volatile LONG g_overlapLogged = 0;          // the first object let through since the option changed is logged
@@ -255,11 +255,13 @@ static void obj_plan_body(bool probe) {
 static uint64_t cursor_query_hook(uint8_t* q, uint8_t* sys, uint8_t* item, void* d, uint64_t e, uint64_t f) {
     PROF(PF_CQUERY);
     uint64_t r = PROF_CALL(PF_CQUERY_G, g_cursorQueryOrig(q, sys, item, d, e, f));
-    if (sys && readable(sys - 0x220, 8)) g_objWorld = *(void**)(sys - 0x220);     // client_cursor's deps (rbp+0xa0) + 0x130
-    // the 4th argument is the building item: the held material itself, or the hammer's selected
-    // shape (client_cursor r13; the held item, the 3rd, is the hammer then)
-    uint8_t* shp = (uint8_t*)d;
-    if (shp && q && q[3] == 4 && readable(shp, 0x4b8) && item_kind(shp) != ITEM_OTHER) {
+    if (sys && readable(sys - 0x280, 8)) g_objWorld = *(void**)(sys - 0x280);     // client_cursor's deps (rbp+0x80) + 0x130
+    // the building item: the held material itself, or the hammer's selected shape (the held item,
+    // the 3rd argument, is the hammer then). Since the 2026-12-01 update the 4th argument is a
+    // {status, item} pair the query copies to +0x80 / +0x78 (status 0: there is one)
+    uint8_t* shp = q && readable(q + 0x78, 9) && q[0x80] == 0 ? *(uint8_t**)(q + 0x78) : nullptr;
+    (void)d;
+    if (shp && q && q[3] == 4 && readable(shp, 0x4bc) && item_kind(shp) != ITEM_OTHER) {
         if (shp != g_queryShape) {
             static LONG logs = 0;
             if (InterlockedIncrement(&logs) <= 40) log_item("cursor query shape", shp);
@@ -275,8 +277,8 @@ static uint64_t cursor_query_hook(uint8_t* q, uint8_t* sys, uint8_t* item, void*
         static uint8_t* logged = nullptr;
         if (logged != it) {
             logged = it;
-            LOG(.str("objects: object in hand, item ").x(*(uint32_t*)it).str(" template ").x(*(uint64_t*)(it + 0x3c0))
-                .str(" flags ").x(*(uint32_t*)(it + 0x5d8)).str(" query mode ").u(q ? q[3] : 255)
+            LOG(.str("objects: object in hand, item ").x(*(uint32_t*)it).str(" template ").x(*(uint64_t*)(it + 0x3c4))
+                .str(" flags ").x(*(uint32_t*)(it + 0x5dc)).str(" query mode ").u(q ? q[3] : 255)
                 .str(plant_item(it) ? " plant" : ""));
         }
         g_propItem = it; g_propTick = GetTickCount();
@@ -303,8 +305,8 @@ static uint8_t prop_pay_hook(uint8_t* mode, CostList* list, uint8_t consume) {
     g_objStage = 0;
     const int m = obj_mode();
     if (m == core::OBJ_SINGLE || g_dedicated) return g_payOrig(mode, list, consume);   // consume 0: the game charges nothing (counts x n are harmless)
-    // the place info (rbp+0x120) is filled before the pay call; mode is rbp+0x3d0 at both calls
-    const float* clickPos = readable(mode - 0x2b0 + 0x10, 12) ? (const float*)(mode - 0x2b0 + 0x10) : nullptr;
+    // the place info (rbp+0x270) is filled before the pay call; mode is rbp+0x3c0 at both calls
+    const float* clickPos = readable(mode - 0x150 + 0x10, 12) ? (const float*)(mode - 0x150 + 0x10) : nullptr;
     if (!own_click(clickPos)) {
         static LONG logged = 0;
         if (InterlockedIncrement(&logged) <= 5) LOG(.str("objects: a click not next to this player's ghost (another player?): placed as in the game"));
@@ -376,7 +378,7 @@ static uint8_t prop_place_inner(void* ctx, uint8_t* info, uint32_t item) {
         LeaveCriticalSection(&g_stateLock);
         obj_undo_flag();
         // a point places nothing: an undo step the game set up for this click must give nothing back
-        uint8_t* st = ctx && readable((uint8_t*)ctx + 0xf0, 8) ? *(uint8_t**)((uint8_t*)ctx + 0xf0) : nullptr;
+        uint8_t* st = ctx && readable((uint8_t*)ctx + kCtxUndoStep, 8) ? *(uint8_t**)((uint8_t*)ctx + kCtxUndoStep) : nullptr;
         if (st && readable(st + 0x110, 0x20)) ((CostList*)(st + 0x110))->count = 0;
             Buf b; b.fmt(T(S_OBJ_POINT), T(kObjModeName[m]), num(k + 1).s, num(need).s); flash(b.z());
         beep(MB_OK);
@@ -619,11 +621,11 @@ static int g_objUndoParts = 0;                     // patches in place (3 = undo
 // has checked the body; until then the cave waits here.
 static uint8_t* g_objUndoSite = nullptr;
 static uint8_t* g_objUndoMem = nullptr;
+static uint8_t g_objUndoOrig[9];                   // the game's "test byte [rdi+flags], 0x88; jne" as found
 static void obj_undo_arm() {
     uint8_t* site = (uint8_t*)InterlockedExchangePointer((void* volatile*)&g_objUndoSite, nullptr);
     if (!site) return;
-    static const uint8_t orig[9] = { 0xF6, 0x87, 0xD8, 0x05, 0x00, 0x00, 0x88, 0x75, 0x09 };
-    if (memcmp(site, orig, 9)) { LOG(.str("object undo: place_prop changed by another mod, undo off")); return; }
+    if (memcmp(site, g_objUndoOrig, 9)) { LOG(.str("object undo: place_prop changed by another mod, undo off")); return; }
     DWORD old;
     if (!VirtualProtect(site, 9, PAGE_EXECUTE_READWRITE, &old)) return;
     uint8_t patch[9] = { 0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90 };
@@ -678,15 +680,17 @@ static bool install_prop_undo() {
     static const uint8_t code[30] = {
         0x80, 0x3D, 23, 0, 0, 0, 0,                 // cmp byte [rip+flag], 0
         0x75, 0x0F,                                 // jne force
-        0xF6, 0x87, 0xD8, 0x05, 0x00, 0x00, 0x88,   // test byte [rdi+0x5d8], 0x88 (the game's own test)
+        0xF6, 0x87, 0xDC, 0x05, 0x00, 0x00, 0x88,   // test byte [rdi+flags], 0x88 (the game's own test, copied from the site)
         0x75, 0x06,                                 // jne force
-        0xFF, 0x25, 8, 0, 0, 0,                     // jmp [rip+cont]   (the next test, item +0x440)
+        0xFF, 0x25, 8, 0, 0, 0,                     // jmp [rip+cont]   (the next test, item +0x444)
         0xFF, 0x25, 10, 0, 0, 0,                    // force: jmp [rip+undo] (the undo step's set up)
     };
     uint8_t* mem = alloc_near(site, 48);
     if (!mem) return false;
     memset(mem, 0, 48);
     memcpy(mem, code, sizeof code);
+    memcpy(g_objUndoOrig, site, 9);
+    memcpy(mem + 9, site, 7);                      // the game's own flags test (its offset moves between builds)
     uint64_t cont = (uint64_t)(site + 9), undo = (uint64_t)(site + 0x12);
     memcpy(mem + 32, &cont, 8); memcpy(mem + 40, &undo, 8);
     FlushInstructionCache(GetCurrentProcess(), mem, 48);
@@ -716,7 +720,7 @@ static void build_mode_hook(uint8_t* out, uint8_t* sys, void* item) {
     uint8_t flags = sc && readable(sc + 0x69, 1) ? sc[0x69] : 0xff;
     static int lastFlags = -1;
     if (flags != lastFlags) { lastFlags = flags; LOG(.str("object undo: object in hand, server flags ").x(flags).str((flags & 0xc) == 0xc ? " (undo possible)" : "")); }
-    // The game's undo key is an input action (BuildingUndo, bit 40 of the action set at sys+0x2f8: +8
+    // The game's undo key is an input action (BuildingUndo, bit 41 (40 before the 2026-12-01 update) of the action set at sys+0x2f8: +8
     // down, +0 already taken) that only the hammer's controls produce. On the mod's key (default Y,
     // [Keys] ObjectUndo) that bit is set for this one call, so the game's own undo code runs.
     // Right after placing, the place animation still runs and the game drops the undo request, so
@@ -737,7 +741,7 @@ static void build_mode_hook(uint8_t* out, uint8_t* sys, void* item) {
     sentTick = now ? now : 1;
     uint64_t* in = readable(sys + 0x2f8, 8) ? *(uint64_t**)(sys + 0x2f8) : nullptr;
     if (!in || !readable(in, 16)) return;
-    const uint64_t bit = 1ull << 40, in0 = in[0], in1 = in[1];
+    const uint64_t bit = 1ull << kInBuildingUndo, in0 = in[0], in1 = in[1];
     in[1] |= bit; in[0] &= ~bit;
     uint8_t r = g_undoKey(sys);
     in[0] = in0; in[1] = in1;
@@ -760,7 +764,8 @@ static void install_undo_key() {
 // ---- overlap objects ([Objects] AllowOverlap)
 // The cursor's flags (keen::ecs::CursorFlag, ClientCursor +0x80 / +0x84, ServerCursor +0xc / +0x10):
 // bit 0 InvalidCursorTransform, 1 OutsideBuildingZone, 3 TooFarAway, 8 AreaOccupied, 10
-// InvalidSurfaceNormal, 12 MissingMaterials, 14 NoPermission, 15 DisableCursor ... Any bit set: red
+// InvalidSurfaceNormal, 12 MissingMaterials, 14 NoPermissionItem, 15 NoPermissionMaterial, 16 DisableCursor
+// (the 2026-12-01 update split NoPermission in two; later flags moved up by one) ... Any bit set: red
 // ghost, the click does nothing. 29bfb0(flags, sys, query, transform, u8, u8, float) runs after
 // the placement check: it builds the held item's placement collider at the ghost's transform and
 // asks the physics for anything in it (9a5510); a hit sets AreaOccupied. The placement check
@@ -769,7 +774,7 @@ static void install_undo_key() {
 // The same function runs twice in client_cursor (the ghost) and twice in the server's cursor
 // system (server_cursor_no_prediction), which checks the transform the client sent and then
 // adds the client's own bits 0, 8, 10 and 15. So the hook clears AreaOccupied (only that bit,
-// only for an object: ItemInfo at query +0x60) on both sides: the ghost turns valid and the
+// only for an object: ItemInfo at query +0x70, +0x60 before the 2026-12-01 update) on both sides: the ghost turns valid and the
 // server (single player, a hosted game, or a dedicated server running the mod with the option
 // on) takes the click. A server without it still refuses (its own collision test).
 // 0.34.0-dev3: AreaOccupied alone was not enough. The placement check also sets bit 10
@@ -781,24 +786,24 @@ static void install_undo_key() {
 // bit 10 into its own flags, so with the option on both bits are cleared for objects.
 // Any bits left are logged by name (each new combination, up to 30 lines per option change).
 static const uint32_t kFlagAreaOccupied = 1u << 8, kFlagSurfaceNormal = 1u << 10;
-static const char* const kCursorFlagNames[20] = {
+static const char* const kCursorFlagNames[21] = {
     "InvalidCursorTransform", "OutsideBuildingZone", "InsideFogZone", "TooFarAway", "LenientBuildInhibitorZone",
     "StrictBuildInhibitorZone", "MaxAltarCount", "MaxWaterSourceCount", "AreaOccupied", "EnemiesNearby",
-    "InvalidSurfaceNormal", "InvalidCursorVoxelMaterial", "MissingMaterials", "ItemNotUnlocked", "NoPermission",
-    "DisableCursor", "MaxTameAnimalCount", "InsideWater", "SaveMemoryBudgetExhausted", "FactoriesBudgetExhausted" };
+    "InvalidSurfaceNormal", "InvalidCursorVoxelMaterial", "MissingMaterials", "ItemNotUnlocked", "NoPermissionItem",
+    "NoPermissionMaterial", "DisableCursor", "MaxTameAnimalCount", "InsideWater", "SaveMemoryBudgetExhausted", "FactoriesBudgetExhausted" };
 static void cursor_flag_names(Buf& b, uint32_t f) {
     bool first = true;
     for (int i = 0; i < 32; i++) if (f & (1u << i)) {
         if (!first) b.c(' ');
         first = false;
-        if (i < 20) b.str(kCursorFlagNames[i]); else b.str("bit").i(i);
+        if (i < 21) b.str(kCursorFlagNames[i]); else b.str("bit").i(i);
     }
     if (first) b.str("none");
 }
 static uint64_t cursor_flags_hook(uint32_t* flags, uint8_t* sys, uint8_t* q, uint8_t* xf, uint64_t a5, uint64_t a6, float a7) {
     const uint64_t r = g_cursorFlagsOrig(flags, sys, q, xf, a5, a6, a7);
     if (!g_cfg.objOverlap || !g_cfg.toolObjects || g_modOff || !flags || !(*flags & (kFlagAreaOccupied | kFlagSurfaceNormal))) return r;
-    uint8_t* it = q && readable(q + 0x60, 8) ? *(uint8_t**)(q + 0x60) : nullptr;
+    uint8_t* it = q && readable(q + 0x70, 8) ? *(uint8_t**)(q + 0x70) : nullptr;
     if (!prop_item(it)) return r;
     const uint32_t was = *flags;
     *flags &= ~(kFlagAreaOccupied | kFlagSurfaceNormal);
@@ -847,14 +852,14 @@ static void install_objects() {
     uint8_t* cq = find_unique("CursorQueryCall", SIG_CURSOR_QUERY);
     uint8_t* placeSite = pc ? pc + 0x11 : nullptr;
     uint8_t* paySites[2] = { pa ? pa + 0xf : nullptr, pb ? pb + 0x11 : nullptr };
-    uint8_t* cqSite = cq ? cq + 0x1a : nullptr;
+    uint8_t* cqSite = cq ? cq + 0x25 : nullptr;
     uint8_t* pay = (uint8_t*)g_payOrig;
     uint8_t* placeFn = rel(placeSite);
     uint8_t* queryFn = rel(cqSite);
     // client_cursor's cursor transform call after the query (the ghost)
     uint8_t* cxSite = cqSite ? cqSite + 0x5c : nullptr;
-    bool ok = placeFn && pay && rel(paySites[0]) == pay && rel(paySites[1]) == pay && queryFn && rel(cqSite - 0x1f) == queryFn &&
-              placeFn - placeSite < 0x1000000 && !memcmp(placeFn, "\x48\x89\x74\x24\x18\x48\x89\x7C\x24\x20\x55\x41\x55\x41\x57", 15);
+    bool ok = placeFn && pay && rel(paySites[0]) == pay && rel(paySites[1]) == pay && queryFn && rel(cqSite - 0x2a) == queryFn &&
+              placeFn - placeSite < 0x1000000 && !memcmp(placeFn, "\x40\x55\x56\x57\x41\x55\x41\x57\x48\x8D\x6C\x24", 12);
     if (!ok) {
         LOG(.str("object placement: not available (place ").i(placeFn != nullptr).str(" pay ").i(rel(paySites[0]) == pay && pay)
             .i(rel(paySites[1]) == pay && pay).str(" query ").i(queryFn != nullptr).c(')'));

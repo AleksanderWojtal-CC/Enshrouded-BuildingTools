@@ -748,19 +748,35 @@ static void lang_update() {
 }
 
 // --------------------------------------------------------------- game access
+// Struct offsets the mod reads (the 2026-12-01 game update moved most of them; the old values
+// are in docs/reverse-engineering-notes.md).
+// The building context (PlaceShape / RemoveShape / commits / PlaceProp argument): 16 bytes were
+// removed before +0x80 in the 2026-12-01 update, so everything from there moved down 0x10.
+static const int kCtxEventWriter = 0xd0;    // event writer (PlaceProp's LogicEntityPlacedEvent)
+static const int kCtxUndoStorage = 0xd8;    // UndoStorage (server only)
+static const int kCtxUndoStep = 0xe0;       // the click's undo step (server only)
+static const int kCtxRegistry = 0xe8;       // the game's resource registry (material items, configs)
+// ClientPlayerInputData (the client's input packet source): PlayerDigitalInput (+0x3a8 before)
+static const int kInDigital = 0x3b0;
+static const int kInBuildingUndo = 41;      // PlayerInputType::BuildingUndo (40 before: BuildingModeFlyHorizonLock was added)
+// The game's cursor system (client_cursor / the cursor transform's sys): camera position (int64[3]),
+// rotation quaternion and its distance to the look-at point (+0x640 / +0x658 / +0x678 before)
+static const int kSysCamPos = 0x650, kSysCamRot = 0x668, kSysCamDist = 0x688;
+static int g_frameUndoStep = 0x210, g_frameLocalList = 0x470;   // the placement caller's frame (read from ServerCheck)
 // Signatures (generated and verified against the 1.0 client, 2026-10-20 build).
 static const char* SIG_PLACE  = "48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57 48 8D AC 24 C0 FE FF FF";
 static const char* SIG_REMOVE = "48 89 74 24 10 48 89 7C 24 18 55 41 56 41 57 48 8D AC 24 00 E7 FF FF B8 00 1A 00 00";
 static const char* SIG_BOUNDS = "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 4C 89 74 24 20 55 48 8D 6C 24 B1 48 81 EC 90 00 00 00";
 // Caller layout: ServerCursor component pointer at [rbp-0x58], cursor copy at rbp+0xC0.
-static const char* SIG_CURSOR_CALL = "4C 8B 45 A8 48 8D 8D F8 00 00 00 48 8B 55 98 E8 ?? ?? ?? ?? 0F 10 00 0F 11 85 C0 00 00 00";
+static const char* SIG_CURSOR_CALL = "4C 8B 45 A8 48 8D 8D F8 00 00 00 48 8B 55 98 E8 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 49 8B CF 0F 10 00 0F 11 85 C0 00 00 00";
 static const char* SIG_PLACE_CALL  = "48 8D 85 C0 00 00 00 4C 8B CE 4C 8B C3 48 89 44 24 20 48 8D 95 30 01 00 00";
-// Directly before PLACE_CALL: cost list = undo step [rbp+0x220] + 0x110 on the server
-// (UndoStorage only exists there), else the stack-local list at rbp+0x430.
+// Directly before PLACE_CALL: cost list = undo step [rbp+0x210] + 0x110 on the server
+// (UndoStorage only exists there), else the stack-local list at rbp+0x470 (0x220 / 0x430 before
+// the 2026-12-01 update: both are read from the matched code, sc+3 and sc+0x4d).
 static const char* SIG_SERVER_CHECK =
-    "48 8B BD 20 02 00 00 48 8D 85 58 04 00 00 48 89 85 30 04 00 00 48 8D 05 ?? ?? ?? ?? 48 89 85 48 04 00 00 "
-    "4C 89 B5 50 04 00 00 4C 89 B5 38 04 00 00 48 C7 85 40 04 00 00 08 00 00 00 48 85 FF 74 09 48 81 C7 10 01 00 00 "
-    "EB 07 48 8D BD 30 04 00 00";
+    "48 8B BD ?? ?? ?? ?? 48 8D 85 ?? ?? ?? ?? 48 89 85 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 85 ?? ?? ?? ?? "
+    "4C 89 B5 ?? ?? ?? ?? 4C 89 B5 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? 08 00 00 00 48 85 FF 74 09 48 81 C7 10 01 00 00 "
+    "EB 07 48 8D BD ?? ?? ?? ??";
 // Charges (consume=1) or refunds (consume=0) every entry of a cost list.
 static const char* SIG_PAY = "40 55 56 48 83 EC 78 48 8B F2 48 8B E9 0F B6 11 85 D2 0F 84 ?? ?? ?? ??";
 // The real voxel writes. The PlaceShape/RemoveShape functions above are dry runs
@@ -769,7 +785,7 @@ static const char* SIG_PLACE_COMMIT  = "48 8B C4 55 53 56 57 41 54 41 56 41 57 4
 static const char* SIG_REMOVE_COMMIT = "48 89 5C 24 18 55 56 57 41 56 41 57 48 8D AC 24 E0 E5 FF FF B8 20 1B 00 00";
 // The "may remove" material table (48f1c0) as RemoveShape and RemoveCommit build it
 // (connected delete narrows it to the clicked material).
-static const char* SIG_REMOVE_TABLE_DRY = "E8 ?? ?? ?? ?? 48 8B 85 D0 00 00 00 4C 8D 4C 24 50 4C 8B 46 30 33 D2 48 8B 8E 30 01 00 00";
+static const char* SIG_REMOVE_TABLE_DRY = "E8 ?? ?? ?? ?? 48 8B 85 D0 00 00 00 4C 8D 4C 24 50 4C 8B 46 30 33 D2 48 8B 8E ?? 01 00 00";
 static const char* SIG_REMOVE_TABLE_COMMIT = "E8 ?? ?? ?? ?? 66 0F 6F 05 ?? ?? ?? ?? 48 8D 85 90 00 00 00 4C 8B 47 30 4C 8D 4C 24 50";
 // Turns per-material removed volumes into refund entries (called by RemoveShape).
 static const char* SIG_REFUND_BUILD = "48 8B C4 48 89 48 08 55 56 57 41 55 41 56 41 57 48 8D 68 A1 48 81 EC E8 00 00 00";
@@ -800,7 +816,7 @@ static const char* SIG_SCREEN_DISPATCH_HOOKED = "48 8B 45 80 0F B6 08 ?? ?? ?? ?
 // toggleHudScreen(ui ctx, screen): queues a screen change ("[GameUi] toggleHudScreen to
 // %k" in the game log); the game then switches input and cursor like for its own menus.
 static const char* SIG_TOGGLE_SCREEN =
-    "48 89 5C 24 10 48 89 74 24 18 57 48 81 EC 80 00 00 00 48 8B 81 D0 00 00 00 0F B6 F2 48 8B 98 E0 3C 03 00";
+    "48 89 5C 24 10 48 89 74 24 18 57 48 81 EC 80 00 00 00 48 8B 81 D0 00 00 00 0F B6 F2 48 8B 98 ?? ?? 03 00";
 // beginWindow(window, name, fullscreen, layer, inputMask, flags). Flags bit 0 makes the
 // window modal: windows on lower layers (the game world among them) get no input.
 static const char* SIG_BEGIN_WINDOW = "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 50 48 8B 05 ?? ?? ?? ?? 45 8B D9";
@@ -823,7 +839,7 @@ static const char* SIG_UI_BEGIN_TEXT   = "48 89 5C 24 08 48 89 74 24 10 48 89 7C
 static const char* SIG_UI_END_TEXT     = "40 55 56 57 48 8D 6C 24 B9 48 81 EC F0 00 00 00 0F 29 BC 24 B0 00 00 00";
 // settingOption(params, u8* value): a settings row with arrows, as in the game's options.
 // Its start is not unique (an identical copy exists), so it is found by a call: E8 at +7.
-static const char* SIG_UI_SETTING_OPTION_CALL = "48 8D 8D 50 04 00 00 E8 ?? ?? ?? ?? 0F B6 8D 58 73 00 00 44 0A E8 8B C1";
+static const char* SIG_UI_SETTING_OPTION_CALL = "48 8D 8D ?? ?? 00 00 E8 ?? ?? ?? ?? 0F B6 8D ?? ?? 00 00 44 0A E8 8B C1";
 // settingHeader(TextString* title, float gap): section title of the game's options.
 static const char* SIG_UI_SETTING_HEADER = "48 81 EC A8 01 00 00 48 83 79 08 00 0F 29 B4 24 90 01 00 00 0F 28 F1 0F 84 ?? ?? ?? ??";
 // doButton(params 0xa8): the game's button; true when clicked.
@@ -840,31 +856,31 @@ static const char* SIG_UI_FILL_RECT    = "48 89 5C 24 08 57 48 83 EC 20 48 8B F9
 static const char* SIG_UI_TAB_BAR       = "48 8B C4 48 89 58 08 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 38 F8 FF FF";
 static const char* SIG_UI_TAB_LIST_CALL = "41 0F B6 CE 48 89 85 D8 01 00 00 48 89 BD E0 01 00 00 48 89 BD C8 01 00 00";
 static const char* SIG_UI_TAB_DRAW_CALL = "48 8D 54 24 30 48 8D 4D 90 0F 11 44 24 30 E8 ?? ?? ?? ?? 84 C0 74 43 40 38 7D C0";
-// makeHint(hint 0x48, UiActionId, enabled) and drawHints({hints, count}, alignment,
+// makeHint(hint 0x50 (0x48 before the 2026-12-01 update), UiActionId, enabled) and drawHints({hints, count}, alignment,
 // padding, 0, 0): the key-hint bar at the bottom of the game's menus.
-static const char* SIG_UI_MAKE_HINT    = "40 53 48 83 EC 40 45 33 D2 66 C7 01 5B 00 4C 89 51 08 44 0F B6 CA 44 88 51 14";
-static const char* SIG_UI_DRAW_HINTS   = "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 56 48 8D A8 A8 FA FF FF 48 81 EC 40 06 00 00";
+static const char* SIG_UI_MAKE_HINT    = "40 53 48 83 EC ?? 45 33 D2 66 C7 01 ?? 00 4C 89 51 08 44 0F B6 CA 44 88 51 14";
+static const char* SIG_UI_DRAW_HINTS   = "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 56 48 8D A8 ?? ?? FF FF 48 81 EC ?? ?? 00 00 44 0F 29 50 98";
 // Building HUD box (b5d4e0): its two key rows (E8 at +0xf of each signature) call the row
 // function (bc4e20: action binding + label), the box is finished by the E8 at +0x68 of
 // the second signature. bindingHint (b2f8b0) draws one key icon with a label.
 // The small on/off mark of the bottom-left HUD slots (c28190): image context getter (E8 at
 // +0x40), resolveImage (E8 at +0x52), drawImage (E8 at +0x62); textures fancyToggleSmallOn
-// bundle+0x10084 (colour white), fancyToggleSmallOff bundle+0x10074 (colour bundle+0xd658).
-static const char* SIG_UI_SMALL_TOGGLE = "48 81 C3 84 00 01 00 C7 85 B0 00 00 00 FF FF FF FF C7 85 B4 00 00 00 00 00 80 3F EB 23 48 8B 88 C8 00 00 00 "
-    "48 8D B5 B8 00 00 00 48 8B 81 58 D6 00 00 48 8D 99 74 00 01 00 48 89 85 B8 00 00 00 E8 ?? ?? ?? ?? 4C 8B C3 48 8D 95 A8 00 00 00 "
-    "48 8B C8 E8 ?? ?? ?? ?? 48 8B D0 48 8D 4C 24 50 4C 8B C6 E8";
+// bundle+0x106ac (colour white), fancyToggleSmallOff bundle+0x1069c (colour bundle+0xdc14).
+static const char* SIG_UI_SMALL_TOGGLE = "48 81 C3 ?? ?? 01 00 C7 85 ?? 00 00 00 FF FF FF FF C7 85 ?? 00 00 00 00 00 80 3F EB 23 48 8B 88 C8 00 00 00 "
+    "48 8D B5 ?? 00 00 00 48 8B 81 ?? ?? 00 00 48 8D 99 ?? ?? 01 00 48 89 85 ?? 00 00 00 E8 ?? ?? ?? ?? 4C 8B C3 48 8D 95 ?? 00 00 00 "
+    "48 8B C8 E8 ?? ?? ?? ?? 48 8B D0 48 8D";
 // The building box's toggle row (ccff30, "first person view"): after the key row a
 // stretcher (b1af90(box, {1,1}), E8 at +0xf) and the switch (ccfd00(bool on), E8 at +0x18).
 static const char* SIG_HUD_TOGGLE_ROW = "0F 28 C7 48 8D 4D B0 0F 14 C7 66 48 0F 7E C2 E8 ?? ?? ?? ?? 40 0F B6 CE E8 ?? ?? ?? ?? 48 8D 4D B0 E8";
 // The snapping hint's soft backdrop (cab59c): draw pass check, blend mode, then a nine-slice
 // (118bc50(list, rect {x,y,w,h}, image, borders, corner radii, colour)) of the texture at
-// bundle+0xd530 with borders bundle+0xd540. E8s: pass getter +0x7, pass id +0xf (4 = draw),
+// bundle+0xdaec with borders bundle+0xdafc. E8s: pass getter +0x7, pass id +0xf (4 = draw),
 // draw list +0x28, blend +0x32, nine-slice +0xf4.
 static const char* SIG_UI_SOFT_BACKDROP =
     "48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 83 F8 04 75 1E 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? "
     "?? 48 8B C8 E8 ?? ?? ?? ?? B2 03 48 8B C8 E8 ?? ?? ?? ?? F3 0F 10 45 98 F3 0F 5D 45 9C 48 8B 0D ?? ?? ?? ?? "
     "C7 85 28 02 00 00 FF FF FF FF C7 85 2C 02 00 00 00 00 80 3F 48 8B 81 C8 00 00 00 F3 0F 59 C6 0F C6 C0 00 0F "
-    "11 44 24 40 0F 10 88 30 D5 00 00 0F 10 90 40 D5 00 00 0F 29 4C 24 60 0F 29 54 24 70 66 0F 7F 44 24 40 E8 ?? "
+    "11 44 24 40 0F 10 88 ?? ?? 00 00 0F 10 90 ?? ?? 00 00 0F 29 4C 24 60 0F 29 54 24 70 66 0F 7F 44 24 40 E8 ?? "
     "?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 83 F8 04 75 59 E8 ?? ?? ?? ?? 4C 8D 44 24 60 48 8B C8 48 8D 95 20 02 00 00 "
     "E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 8B 18 E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 48 8B 8D 28 02 00 00 4C 8D "
     "4C 24 70 48 89 4C 24 28 48 8D 55 90 48 8D 4C 24 40 44 8B C3 48 89 4C 24 20 48 8B C8 E8";
@@ -885,26 +901,26 @@ static const char* SIG_UI_LAYER_END    = "48 89 5C 24 08 55 48 8D 6C 24 A9 48 81
 static const char* SIG_UI_SCROLL_PARAMS = "48 89 5C 24 10 55 48 8D 6C 24 A9 48 81 EC E0 00 00 00 48 8B D9 E8 ?? ?? ?? ??";
 static const char* SIG_UI_SCROLL_BEGIN  = "48 8B C4 55 57 41 54 41 55 41 57 48 8D A8 C8 FD FF FF 48 81 EC 10 03 00 00";
 static const char* SIG_UI_SCROLL_END    = "48 8B C4 55 53 56 57 41 56 41 57 48 8D A8 D8 FC FF FF 48 81 EC F8 03 00 00";
-static const char* SIG_UI_SCROLL_SPEED  = "48 89 5C 24 10 57 48 81 EC 50 01 00 00 48 8B F9 41 B8 A8 2C 03 00 48 8B 0D ?? ?? ?? ??";
+static const char* SIG_UI_SCROLL_SPEED  = "48 89 5C 24 10 57 48 81 EC 50 01 00 00 48 8B F9 41 B8 ?? ?? 03 00 48 8B 0D ?? ?? ?? ??";
 static const char* SIG_UI_SIZE = "48 89 54 24 08 0F 57 C0 F3 0F 10 54 24 08 33 C0";
 static const char* SIG_HUD_ROW_CALL1 = "0F 29 85 B0 00 00 00 F2 0F 11 8D C0 00 00 00 E8 ?? ?? ?? ?? 48 8B 3D ?? ?? ?? ?? E9";
 static const char* SIG_HUD_ROW_CALL2 = "F2 0F 11 8D C0 00 00 00 0F 29 85 B0 00 00 00 E8 ?? ?? ?? ?? 80 7D 36 00";
 static const char* SIG_BINDING_HINT  = "40 55 56 57 48 8D AC 24 E0 FC FF FF 48 81 EC 20 04 00 00 44 8B 0A 48 8B FA 4C 8B C1";
-static const char* SIG_HUD_UPDATE = "48 8B C4 55 53 56 57 41 54 41 55 48 8D A8 48 FE FF FF 48 81 EC 88 02 00 00";
+static const char* SIG_HUD_UPDATE = "48 8B C4 55 53 56 57 41 54 41 55 48 8D A8 ?? ?? FF FF 48 81 EC ?? ?? 00 00 4C 8B 0D";
 // mov rcx,[rip+uiCtx] ... movups xmm0,[rax+12B88h] (buildUndoSuccessful) ... call PlayUiSound
-static const char* SIG_UI_SOUND = "48 8B 0D ?? ?? ?? ?? 44 89 B3 F4 1B 03 00 40 88 B3 F1 1B 03 00 48 8B 81 C8 00 00 00 0F 10 80 38 2D 01 00 0F 29 44 24 20 E8";
+static const char* SIG_UI_SOUND = "48 8B 0D ?? ?? ?? ?? 44 89 B3 ?? ?? 03 00 40 88 B3 ?? ?? 03 00 48 8B 81 C8 00 00 00 0F 10 80 60 33 01 00 0F 29 44 24 20 E8";
 // place cursor transform from the aim ray
 // Render frame function (13fe20 in 1.0.1.1): arg3 + 0xad0 is the frame's ClientCamera (int64[3]
 // position, quaternion). Used for the drawn box while the cursor system pauses (exact window).
-static const char* SIG_RENDER_FRAME = "4C 89 44 24 18 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 A8 9D FF FF B8 58 63 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 5A 08 48 8B F1 4C 8B B5 C8 62 00 00 48 8B CA 0F 29 B4 24";
-static const char* SIG_CURSOR_XF = "48 8B C4 55 53 56 57 41 56 48 8D 6C 24 90 48 81 EC 70 01 00 00 0F 29 70 C8";
+static const char* SIG_RENDER_FRAME = "4C 89 44 24 18 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 5A 08 48 8B F1 4C 8B B5 ?? ?? 00 00 48 8B CA 0F 29 B4 24";
+static const char* SIG_CURSOR_XF = "48 8B C4 48 89 58 18 48 89 70 20 55 57 41 54 41 55 41 56 48 8D 6C 24 ?? 48 81 EC ?? ?? 00 00 0F 29 70 ??";
 // object placement (objects.h): place_prop's PlaceProp call (E8 at +0x11) and its two PayCost calls
 // (E8 at +0xf / +0x11); client_cursor's second cursor query call (E8 at +0x1a; its cursor transform call follows at +0x5c)
 // The cursor flags check after the placement check (29bfb0 on 1.0.1.2: the placement collider against
 // the physics -> AreaOccupied); 4 calls in the client (2 client_cursor, 2 server cursor), 2 in the server
 static const char* SIG_CURSOR_FLAGS = "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 56 41 57 48 8D 6C 24 C0 48 81 EC 40 01 00 00 0F B6 85 88 00 00 00 4D 8B F1";
 // client_cursor's two calls of the placement check 2994d0 (place cursor rsi+0x10, aim rsi+0x48; props.h)
-static const char* SIG_PROP_CHECK_CALL = "48 8D 56 10 48 8D 8E 80 00 00 00 48 89 5C 24 20 4C 8D 8E A0 00 00 00 E8 ?? ?? ?? ?? 48 8D 45 20 45 33 C0";
+static const char* SIG_PROP_CHECK_CALL = "48 8D 56 10 48 8D 8E 80 00 00 00 48 89 5C 24 20 4C 8D 8E A0 00 00 00 E8 ?? ?? ?? ?? 48 8D 85 ?? ?? 00 00 45 33 C0";
 // Item pickups (0.35.0, placeitems.h): the game's own spawn 95f7f0 at its call in
 // random_pickup_loot_spawner (items lying in the world) and in PlaceProp's spawn 48d410.
 static const char* SIG_PI_PICKUP_SPAWN = "48 89 4C 24 28 44 8B CB 44 8B 00 48 8D 4D 00 48 89 4C 24 20 48 8B CE E8";  // call at +0x17
@@ -918,39 +934,39 @@ static const char* SIG_PI_HAND_ITEM    = "48 8B 45 F0 48 8D 4D 28 4C 8B 4D E8 B2
 static const char* SIG_PI_ITEM_ACTIONS = "48 8B 45 A0 48 8D 8D 80 01 00 00 4C 8B 8D 08 01 00 00 4C 8B 85 E8 00 00 00";
 // remove a count of an item from one inventory 411330(out, transaction, inventory entity, item, count)
 static const char* SIG_PI_REMOVE_ITEM  = "40 53 48 83 EC 30 8B 44 24 60 48 8B D9 89 44 24 28 48 8B 05 ?? ?? ?? ??";
-// loot_pickup_item: the call that hands a pickup's item to the player (3fbd70 at +0x34)
-static const char* SIG_PI_PHYS_RAY     = "41 8B 84 24 C8 05 00 00 4C 8D 45 50 49 8B 94 24 98 01 00 00 48 8D 4D 70";   // 28caa0 mode != 5: physics ray call at +0x28
+// loot_pickup_item: the call that hands a pickup's item to the player (400fd0 at +0x3d since the Dec 2026 update)
+static const char* SIG_PI_PHYS_RAY     = "41 8B 84 24 D8 05 00 00 4C 8D 45 50 49 8B 94 24 A0 01 00 00 48 8D 4D 70";   // 28f??? (Dec 2026) mode != 5: physics ray call at +0x28
 static const char* SIG_ACTION_HINT     = "48 89 5C 24 08 57 48 81 EC 90 01 00 00 80 7A 2F 00 48 8B DA 0F B6 F9 74 38";   // ce8fa0(u8 ActionId, hint params 0x78)
-static const char* SIG_PI_PICKUP_TAKE  = "8B 03 4C 8D 4D E0 4C 8B B5 A0 00 00 00 4C 8D 45 88 C6 44 24 38 01 48 8D 4C 24 40";
-static const char* SIG_PROP_PLACE_CALL = "44 8B 07 48 8D 95 20 01 00 00 48 8D 8D 70 01 00 00 E8 ?? ?? ?? ?? 0F B6 D8";
+static const char* SIG_PI_PICKUP_TAKE  = "8B 03 4C 8D 4D ?? 4C 8B B5 ?? 00 00 00 4C 8D 45 ?? C6 44 24 ?? 01 48 8D 4C 24 ??";   // grant call at +0x3d
+static const char* SIG_PROP_PLACE_CALL = "44 8B 07 48 8D 95 ?? ?? 00 00 48 8D 8D ?? ?? 00 00 E8 ?? ?? ?? ?? 0F B6 D8";
 static const char* SIG_PROP_PAY_A = "49 8D 90 10 01 00 00 45 0F B6 80 F8 01 00 00 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ??";
-static const char* SIG_PROP_PAY_B = "41 B0 01 48 8D 95 C0 04 00 00 48 8D 8D D0 03 00 00 E8 ?? ?? ?? ?? 84 C0";
+static const char* SIG_PROP_PAY_B = "41 B0 01 48 8D 95 ?? 04 00 00 48 8D 8D ?? 03 00 00 E8 ?? ?? ?? ?? 84 C0";
 // Undo for objects (issue #51). The game has it built in but switched off in three places:
 // place_prop's "may this object be undone" test (item flags 0x88) right before its undo step is set up,
-static const char* SIG_PROP_UNDO_TEST = "F6 87 D8 05 00 00 88 75 09 44 38 A7 40 04 00 00 74 ?? 4C 39 A5 88 00 00 00";
+static const char* SIG_PROP_UNDO_TEST = "F6 87 ?? 05 00 00 88 75 09 44 38 A7 ?? 04 00 00 74 ?? 4C 39 A5 ?? 00 00 00";
 // PlaceProp's record add (its E8 at +0: a check that always says "skip"),
-static const char* SIG_PROP_REC_CALL = "E8 ?? ?? ?? ?? 84 C0 75 33 41 38 87 51 01 00 00 75 2A 49 8B 97 F0 00 00 00";
+static const char* SIG_PROP_REC_CALL = "E8 ?? ?? ?? ?? 84 C0 75 ?? 41 38 87 ?? 01 00 00 75 ?? 49 8B 97 ?? 00 00 00";
 // and the server cursor's "can undo" test (its E8 at +0x1a; same item test, then the player's state).
-static const char* SIG_CAN_UNDO_CALL = "44 0F B6 46 69 49 8B D6 48 8B 8D B0 00 00 00 48 8B D8 41 C0 E8 02 41 80 E0 01 E8 ?? ?? ?? ?? 84 C0 74";
+static const char* SIG_CAN_UNDO_CALL = "44 0F B6 46 69 49 8B D6 48 8B 8D ?? ?? 00 00 48 8B D8 41 C0 E8 02 41 80 E0 01 E8 ?? ?? ?? ?? 84 C0 74";
 // Client (player_control_action_sequence): its building-mode test (E8 at +0xb; the hammer's branch,
 // where the undo key is read, runs only when out[0] != 0) and that branch's undo key call (E8 at +4)
 static const char* SIG_BUILD_MODE_CALL = "4C 8B C6 48 8D 55 F0 48 8D 4D C8 E8 ?? ?? ?? ?? 80 7D C8 00 0F 85 ?? ?? ?? ??";
 static const char* SIG_UNDO_KEY_CALL = "48 8D 4D F0 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 48 8D 4D F0 E8 ?? ?? ?? ??";
-static const char* SIG_CURSOR_QUERY = "4D 8B CD 40 88 7C 24 28 4D 8B C6 88 5C 24 20 48 8D 95 F0 03 00 00 48 8D 4D 20 E8 ?? ?? ?? ??";
+static const char* SIG_CURSOR_QUERY = "4C 8D 4C 24 ?? C6 44 24 28 00 4D 8B C6 66 0F 7F 7C 24 ?? 48 8D 95 ?? ?? 00 00 88 5C 24 20 48 8D 8D ?? ?? 00 00 E8 ?? ?? ?? ??";
 // System dependency copy, and the dismantle system's call of it (writer at +0x180)
 static const char* SIG_SYS_DEPS = "48 89 5C 24 10 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 60 4C 8B 09 48 8B D9";
 // Dismantle system: 9b83c0 call right before the aimed-entity check (piece or blocks); the
 // state pointer's frame offset (rbp+0x1f8 on 1.0, 0x1d8 on patch 1) is read from the mov at +0x19
 static const char* SIG_PIECE_CHECK_CALL = "48 8B 95 ?? ?? ?? ?? 49 8B CD E8 ?? ?? ?? ?? 8B D8 85 C0 0F 85 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 48 8B 58 78";
-static const char* SIG_DISM_DEPS = "41 B8 90 01 00 00 48 8D 95 ?? ?? ?? ?? 4C 8B E9 E8";
+static const char* SIG_DISM_DEPS = "41 B8 ?? 01 00 00 48 8D 95 ?? ?? ?? ?? 4C 8B E9 E8";
 // Client cursor hover highlight (runs every frame)
-static const char* SIG_HOVER_FX = "48 89 5C 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 70 F2 FF FF";
+static const char* SIG_HOVER_FX = "48 89 5C 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 41 20 4D 8B E0";
 // Creative building: the PayCost calls of the building systems (blueprints = place,
 // dismantle = remove a shape / a prefab, undo) and the preview's missing-materials check.
-static const char* SIG_PAY_PLACE   = "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 4D F8 48 8B 45 B8 48 89 85 98 01 00 00";
+static const char* SIG_PAY_PLACE   = "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 4D ?? 48 8B 45 B8 48 89 85 98 01 00 00";
 static const char* SIG_PAY_REMOVE  = "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 44 8B 06 48 8D 54 24 50 0F 57 C0";
 static const char* SIG_PAY_REMOVE_PREFAB = "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 44 8B 07 48 8D 54 24 50 48 8D 4D 50";
-static const char* SIG_PAY_UNDO    = "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8D 40 01 00 00 E8 ?? ?? ?? ??";
+static const char* SIG_PAY_UNDO    = "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8D ?? 01 00 00 E8 ?? ?? ?? ??";
 // Magic chests of all bases. ChestList (468660): chest ids of the base at a position;
 // ClientStock (4680b0): the client stock cache's chest iterator; DepositChests: the
 // loot deposit's ChestList call; StockCount (469610): a stock map count; BaseAt
@@ -970,8 +986,8 @@ static const char* SIG_PICK_CALL = "E8 ?? ?? ?? ?? 80 7D 00 00 75 59 48 8B CE E8
 // (world+0xffd0, 0xffc0 before patch 1) through a getter (3aa8a0: lea rax,[rcx+0xffd0]; ret) called once per frame.
 // State: byte +0 = draw build zone borders, +0x10 min / +0x20 max (world metres, float4),
 // byte +0x30 = preview box valid (the flame altar's base-area preview, client_cursor_entity 2919b0).
-static const char* SIG_ZONE_VIS_CALL = "48 8B 8E E0 D4 47 00 E8 ?? ?? ?? ?? 0F 10 0D ?? ?? ?? ?? 45 33 F6 C6 85 A8 00 00 00 01";
-static const char* SIG_MISSING_CALL = "E8 ?? ?? ?? ?? 8B 13 8B CA 0F BA F1 0C 0F BA EA 0C 84 C0 0F 44 D1 89 13";
+static const char* SIG_ZONE_VIS_CALL = "48 8B 8E ?? ?? ?? 00 E8 ?? ?? ?? ?? 0F 10 0D ?? ?? ?? ?? 45 33 F6 C6 85 A8 00 00 00 01";
+static const char* SIG_MISSING_CALL = "E8 ?? ?? ?? ?? 44 0F B6 C0 8B 13 8B CA 0F BA EA 0C 0F BA F1 0C 41 80 F8 1F";
 // The client's input packet builder: copies ClientPlayerInputData into the network
 // layout (camera first). Client only; the dedicated server has no such code.
 static const char* SIG_INPUT_ENCODE = "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 41 56 48 83 EC 20 0F 10 42 20 41 8B F1 48 8B FA 48 8B D9 0F 11 01";
@@ -1102,15 +1118,15 @@ static PlayUiSoundFn g_playUiSound = nullptr;
 static volatile LONG g_sndQueue[SND_COUNT];      // pending plays per sound
 static volatile DWORD g_sndTick[SND_COUNT];      // when each was queued
 static volatile DWORD g_hudTick = 0;             // last HUD update (the game sounds play there)
-// offsets inside FbUiBundle (sounds @0x12210: menu @+0x1e0, hud @+0x9e0)
+// offsets inside FbUiBundle (sounds @0x12838: menu @+0x1e0, hud @+0x9e0)
 static const uint32_t kSndOffset[SND_COUNT] = {
-    0x124d0,    // menu.highlightChange
-    0x124e0,    // menu.entryTrigger
-    0x12d20,    // hud.buildActionFailed
-    0x124c0,    // menu.tabChange
-    0x12bc0,    // itemWheel.open
-    0x12bd0,    // itemWheel.close
-    0x12be0,    // itemWheel.changeHighlight
+    0x12af8,    // menu.highlightChange
+    0x12b08,    // menu.entryTrigger
+    0x13348,    // hud.buildActionFailed
+    0x12ae8,    // menu.tabChange
+    0x131e8,    // itemWheel.open
+    0x131f8,    // itemWheel.close
+    0x13208,    // itemWheel.changeHighlight
 };
 // a game sound only (no Windows sound for these)
 static void game_sound(int k) {
@@ -1326,9 +1342,9 @@ static uint8_t* cursor_xf_hook(uint8_t* out, uint8_t* sys, uint8_t* q, uint8_t* 
     if (out && sys && q && q[3] != 4 && prop_now() && g_cxClientRet && (uint8_t*)__builtin_return_address(0) == g_cxClientRet) {
         // an object in hand: the camera for the drawn path (the building cursor is not running)
         const DWORD now = GetTickCount();
-        cam_ring_push(sys, (const int64_t*)(sys + 0x640), (const float*)(sys + 0x658), now);
+        cam_ring_push(sys, (const int64_t*)(sys + kSysCamPos), (const float*)(sys + kSysCamRot), now);
         g_cursorCamTick = now;
-        { float dd = *(const float*)(sys + 0x678); g_camDist = dd >= 0.f && dd < 50.f ? dd : 0.f; }
+        { float dd = *(const float*)(sys + kSysCamDist); g_camDist = dd >= 0.f && dd < 50.f ? dd : 0.f; }
         return r;
     }
     if (!out || !sys || !q || q[3] != 4) return r;
@@ -1339,12 +1355,12 @@ static uint8_t* cursor_xf_hook(uint8_t* out, uint8_t* sys, uint8_t* q, uint8_t* 
         if (k == 4) k = 3;
         CxSeen& e = g_cxSeen[k];
         e.sys = sys; e.tick = g_buildTick; e.valid = out[0x28];
-        memcpy(e.cam, sys + 0x640, 24); memcpy(e.pos, out, 24); memcpy(e.rot, out + 0x18, 16);
-        const float* cq = (const float*)(sys + 0x658);
+        memcpy(e.cam, sys + kSysCamPos, 24); memcpy(e.pos, out, 24); memcpy(e.rot, out + 0x18, 16);
+        const float* cq = (const float*)(sys + kSysCamRot);
         memcpy(e.camRot, cq, 16);
-        cam_ring_push(sys, (const int64_t*)(sys + 0x640), cq, g_buildTick);
+        cam_ring_push(sys, (const int64_t*)(sys + kSysCamPos), cq, g_buildTick);
         g_cursorCamTick = g_buildTick;
-        { float dd = *(const float*)(sys + 0x678); g_camDist = dd >= 0.f && dd < 50.f ? dd : 0.f; }   // camera to its look-at point (the character)
+        { float dd = *(const float*)(sys + kSysCamDist); g_camDist = dd >= 0.f && dd < 50.f ? dd : 0.f; }   // camera to its look-at point (the character)
         float x = cq[0], y = cq[1], z = cq[2], w = cq[3];
         e.fwd[0] = 2.f * (x * z + w * y); e.fwd[1] = 2.f * (y * z - w * x); e.fwd[2] = 1.f - 2.f * (x * x + y * y);
         g_cxLast = k;
@@ -1359,13 +1375,13 @@ static uint8_t* cursor_xf_hook(uint8_t* out, uint8_t* sys, uint8_t* q, uint8_t* 
     // the click (flying, looking at the sky); the click's own position is not used
     const bool exactHold = exact_hold();
     if (!g_hover && !(exactHold && !valid)) return r;
-    const int64_t* cam = (const int64_t*)(sys + 0x640);
-    const float* cq = (const float*)(sys + 0x658);
+    const int64_t* cam = (const int64_t*)(sys + kSysCamPos);
+    const float* cq = (const float*)(sys + kSysCamRot);
     float x = cq[0], y = cq[1], z = cq[2], w = cq[3];
     float f[3] = { 2.f * (x * z + w * y), 2.f * (y * z - w * x), 1.f - 2.f * (x * x + y * y) };
     if (g_cfg.log && InterlockedCompareExchange(&g_cxLogged, 1, 0) == 0)
         LOG(.str("free placement: cam=(").fix(cam[0]).c(',').fix(cam[1]).c(',').fix(cam[2]).str(") fwd=(")
-            .f(f[0]).c(',').f(f[1]).c(',').f(f[2]).str(") sys678=").f(*(float*)(sys + 0x678))
+            .f(f[0]).c(',').f(f[1]).c(',').f(f[2]).str(") camdist=").f(*(float*)(sys + kSysCamDist))
             .str(" vanilla valid=").i(valid).str(" ray type=").u(ray ? ray[0] : 255));
     const double M = 4294967296.0, grid = 0.5 * M;
     int64_t* pos = (int64_t*)out;
@@ -1658,7 +1674,7 @@ static CostEntry* list_push(CostList* list) {
 // Needed when Replace targets full voxels: the dry run then measures nothing.
 static bool add_place_cost(CostList* list, void* ctx, uint8_t* pdata, float volume) {
     if (!g_materialItem || !pdata || volume <= 0.f) return false;
-    uint32_t item = g_materialItem(*(void**)((uint8_t*)ctx + 0xf8), pdata[0x454], volume);
+    uint32_t item = g_materialItem(*(void**)((uint8_t*)ctx + kCtxRegistry), pdata[0x458], volume);
     if (!item) return true;            // too small to cost anything
     CostEntry* e = list_push(list);
     if (!e) return false;
@@ -1737,9 +1753,11 @@ static void piece_target_restore();
 static uint64_t deps_hook(void* sys, uint8_t* out, uint32_t size) {
     PROF(PF_DEPS);
     uint64_t r = PROF_CALL(PF_DEPS_G, g_depsOrig(sys, out, size));
-    if ((uint8_t*)__builtin_return_address(0) == g_dismDepsRet && sys && out && size >= 0x188) {
+    // the pickup writer is the deps' last pointer but one: +0x180 of 0x190 bytes on 1.0.1.2,
+    // +0x178 of 0x188 since the 2026-12-01 update (one dependency less)
+    if ((uint8_t*)__builtin_return_address(0) == g_dismDepsRet && sys && out && size >= 0x180 && size <= 0x400) {
         piece_target_restore();
-        void* world = *(void**)sys, *w = *(void**)(out + 0x180);
+        void* world = *(void**)sys, *w = *(void**)(out + size - 0x10);
         if (w) {
             int k = 0;
             for (; k < 8; k++) if (g_pickWriters[k].world == world || !g_pickWriters[k].world) break;
@@ -1750,8 +1768,9 @@ static uint64_t deps_hook(void* sys, uint8_t* out, uint32_t size) {
 }
 // ---- what the hammer holds
 // The shape state the building functions get is the selected ItemInfo; its
-// EquipmentSetup (+0x104) holds voxelData.isBuildingVoxel (+0x440), voxelObject
-// (+0x458), terrainVoxelObject (+0x468) and voxelBlueprintMaterialPool (+0x4a4).
+// EquipmentSetup (+0x104) holds voxelData.isBuildingVoxel (+0x444), voxelObject
+// (+0x45c), terrainVoxelObject (+0x46c) and voxelBlueprintMaterialPool (+0x4a8); since the
+// 2026-12-01 update, ItemInfo offsets from +0x18c to +0x6e8 are 4 more than before.
 // Small shapes (first row of the shape picker) are building voxels; bigger shapes and
 // building pieces (foundations, stairs...) are voxel objects placed as one entity.
 // Bigger shapes take their material from a material pool, pieces have their own.
@@ -1759,22 +1778,22 @@ static uint64_t deps_hook(void* sys, uint8_t* out, uint32_t size) {
 enum { ITEM_OTHER = 0, ITEM_PIECE = 1, ITEM_SHAPE = 2, ITEM_TERRAIN = 3, ITEM_BIG_SHAPE = 4 };
 static int item_kind(const void* item) {
     const uint8_t* it = (const uint8_t*)item;
-    if (!it || !readable(it + 0x440, 0x78)) return ITEM_OTHER;
-    const bool vobj = (*(const uint64_t*)(it + 0x458) | *(const uint64_t*)(it + 0x460)) != 0;
-    const bool terr = (*(const uint64_t*)(it + 0x468) | *(const uint64_t*)(it + 0x470)) != 0;
-    const bool pool = (*(const uint64_t*)(it + 0x4a4) | *(const uint64_t*)(it + 0x4ac)) != 0;
+    if (!it || !readable(it + 0x444, 0x78)) return ITEM_OTHER;
+    const bool vobj = (*(const uint64_t*)(it + 0x45c) | *(const uint64_t*)(it + 0x464)) != 0;
+    const bool terr = (*(const uint64_t*)(it + 0x46c) | *(const uint64_t*)(it + 0x474)) != 0;
+    const bool pool = (*(const uint64_t*)(it + 0x4a8) | *(const uint64_t*)(it + 0x4b0)) != 0;
     if (terr) return ITEM_TERRAIN;
-    if (vobj) return it[0x440] ? ITEM_SHAPE : pool ? ITEM_BIG_SHAPE : ITEM_PIECE;
+    if (vobj) return it[0x444] ? ITEM_SHAPE : pool ? ITEM_BIG_SHAPE : ITEM_PIECE;
     return ITEM_OTHER;
 }
 static void log_item(const char* what, const void* item) {
     const uint8_t* it = (const uint8_t*)item;
-    if (!it || !readable(it, 0x4b8)) { LOG(.str(what).str(": item not readable")); return; }
+    if (!it || !readable(it, 0x4bc)) { LOG(.str(what).str(": item not readable")); return; }
     static const char* kinds[] = { "other", "piece", "small shape", "terrain", "big shape" };
     LOG(.str(what).str(": item ").x(*(const uint32_t*)it).str(" kind ").str(kinds[item_kind(it)])
-        .str(" building voxel ").i(it[0x440]).str(" object ").x(*(const uint64_t*)(it + 0x458))
-        .str(" blueprint ").x(*(const uint64_t*)(it + 0x494)).str(" pool ").x(*(const uint64_t*)(it + 0x4a4))
-        .str(" override ").i((int8_t)it[0x4b4]));
+        .str(" building voxel ").i(it[0x444]).str(" object ").x(*(const uint64_t*)(it + 0x45c))
+        .str(" blueprint ").x(*(const uint64_t*)(it + 0x498)).str(" pool ").x(*(const uint64_t*)(it + 0x4a8))
+        .str(" override ").i((int8_t)it[0x4b8]));
 }
 // Small shapes (the first row of the shape picker, one 0.5 m block) are the ones the
 // fill bucket works with; bigger shapes replace and delete as a whole.
@@ -2177,27 +2196,35 @@ static MissingFn g_missingOrig = nullptr;
 static uint8_t missing_hook(void* cursor, uint8_t* sel, float scale) {
     PROF(PF_MISSING);
     uint8_t r = PROF_CALL(PF_MISSING_G, g_missingOrig(cursor, sel, scale));
-    if (r && creative_on() && sel && readable(sel + 0x60, 8)) {
-        uint8_t* bp = *(uint8_t**)(sel + 0x60);
-        if (bp && readable(bp + 0x458, 0x20) &&
-            (*(uint64_t*)(bp + 0x458) | *(uint64_t*)(bp + 0x460) | *(uint64_t*)(bp + 0x468) | *(uint64_t*)(bp + 0x470)))
+    // since the 2026-12-01 update it answers a reason: 0x1f missing materials (CursorFlag 12),
+    // 0x1e no permission for the material (flag 15), 0 fine; the item moved to sel+0x70
+    if (r == 0x1f && creative_on() && sel && readable(sel + 0x70, 16)) {
+        uint8_t* bp = *(uint8_t**)(sel + 0x70);
+        if (bp && readable(bp + 0x45c, 0x20) &&
+            (*(uint64_t*)(bp + 0x45c) | *(uint64_t*)(bp + 0x464) | *(uint64_t*)(bp + 0x46c) | *(uint64_t*)(bp + 0x474)))
             return 0;      // a building shape or prefab (props keep the normal check)
         static volatile LONG s_n = 0;
         if (InterlockedIncrement(&s_n) <= 8)
             LOG(.str("creative: preview still missing materials, blueprint ").x((uint64_t)bp)
-                .str(bp && readable(bp + 0x5d8, 4) ? " flags " : "").x(bp && readable(bp + 0x5d8, 4) ? *(uint32_t*)(bp + 0x5d8) : 0)
-                .str(" sel+0x68 ").x(readable(sel + 0x68, 8) ? *(uint64_t*)(sel + 0x68) : 0));
+                .str(bp && readable(bp + 0x5dc, 4) ? " flags " : "").x(bp && readable(bp + 0x5dc, 4) ? *(uint32_t*)(bp + 0x5dc) : 0)
+                .str(" sel+0x78 ").x(readable(sel + 0x78, 8) ? *(uint64_t*)(sel + 0x78) : 0));
     }
     return r;
 }
 
 // ---- creative: the material picker lists every building material
 // The game builds the picker's lists in updateInventoryStocks (4076b0): seven stock
-// lists of 0x648 bytes (entries {itemId, slot, count} of 0x18 bytes), filled from the
+// lists of 0xa20 bytes (0x648 before the 2026-12-01 update; entries {itemId, slot, count} of
+// 0x18 bytes; the selected entry's index at list end - 0x20, its valid flag - 0x18, the sort
+// order - 0x10; the shown list's type at +0x46e0, +0x2bf8 before), filled from the
 // backpack, the magic chests and the favourites. In creative building the mod adds
 // every item of the terrain, block, roof and overgrowth item groups (count 0), with
 // the game's own add function, right before the lists are finalised.
 struct StockList { uint8_t* data; uint64_t count; uint64_t cap; void* grow; };
+static int g_stockStride = 0xa20, g_stockType = 0x46e0;     // read from updateInventoryStocks at install
+#define STOCK_SEL_IDX (g_stockStride - 0x20)
+#define STOCK_SEL_OK (g_stockStride - 0x18)
+#define STOCK_SORT (g_stockStride - 0x10)
 typedef void (*StocksFn)(void* stocks, void* ctx, uint8_t onlyShown);
 typedef void (*StockFinalFn)(void* stocks, void* a, void* b, void* c, void* d, void* e);
 typedef void (*StockAddFn)(void* list, const uint32_t* item, uint32_t container, uint64_t index, uint8_t keep);
@@ -2259,8 +2286,8 @@ static void add_all_materials(uint8_t* stocks, StocksCall* c) {
         int st = t + 2;
         // only the list the picker shows, and only in its "backpack and magic chests"
         // order (0): favourites, last used, amount and item sets stay as they are
-        if (!g_cN[t] || stocks[0x2bf8] != st || stocks[st * 0x648 + 0x638] != 0) continue;
-        StockList* list = (StockList*)(stocks + st * 0x648);
+        if (!g_cN[t] || stocks[g_stockType] != st || stocks[st * g_stockStride + STOCK_SORT] != 0) continue;
+        StockList* list = (StockList*)(stocks + st * g_stockStride);
         if (list->count > 2048) continue;
         memset(set, 0, sizeof(set));
         for (uint64_t k = 0; k < list->count; k++) {
@@ -2309,9 +2336,9 @@ static uint8_t* pick_hook(uint8_t* res, uint8_t* list, uint64_t a, uint64_t b, u
     uint8_t* r = g_pickOrig(res, list, a, b, c, d, e, f);
     if (creative_on() && res && res[0] == 6 && list) {
         StockList* l = (StockList*)list;
-        uint64_t k = list[0x630] && *(uint64_t*)(list + 0x628) < l->count ? *(uint64_t*)(list + 0x628) : 0;
+        uint64_t k = list[STOCK_SEL_OK] && *(uint64_t*)(list + STOCK_SEL_IDX) < l->count ? *(uint64_t*)(list + STOCK_SEL_IDX) : 0;
         if (k < l->count) {
-            list[0x630] = 1; *(uint64_t*)(list + 0x628) = k;
+            list[STOCK_SEL_OK] = 1; *(uint64_t*)(list + STOCK_SEL_IDX) = k;
             res[0] = 0; *(uint32_t*)(res + 4) = 0; *(uint32_t*)(res + 8) = *(uint32_t*)(l->data + k * 0x18);
         }
     }
@@ -2327,7 +2354,7 @@ static volatile DWORD g_stockTick = 0;
 static void note_stock(uint8_t* stocks) {
     LONG back = g_stockCur ^ 1; int n = 0;
     for (int t = 2; t <= 5; t++) {
-        StockList* l = (StockList*)(stocks + t * 0x648);
+        StockList* l = (StockList*)(stocks + t * g_stockStride);
         if (!l->data || l->count > 4096) continue;
         for (uint64_t k = 0; k < l->count && n < kStockCache; k++) {
             uint8_t* en = l->data + k * 0x18;
@@ -2356,23 +2383,23 @@ static void stock_final_hook(void* stocks, void* a, void* b, void* cc, void* d, 
     bool building = !g_cxOrig || GetTickCount() - g_buildTick < 1500;
     if (creative_on() && building && g_stockAdd && g_stocksTls != TLS_OUT_OF_INDEXES)
         add_all_materials((uint8_t*)stocks, (StocksCall*)TlsGetValue(g_stocksTls));
-    uint8_t* sb = (uint8_t*)stocks; int st = sb[0x2bf8];
-    uint64_t before = st < 7 ? ((StockList*)(sb + st * 0x648))->count : 0;
+    uint8_t* sb = (uint8_t*)stocks; int st = sb[g_stockType];
+    uint64_t before = st < 7 ? ((StockList*)(sb + st * g_stockStride))->count : 0;
     PROF_CALL(PF_STOCKFIN_G, g_stockFinalOrig(stocks, a, b, cc, d, e));
     if (!creative_on()) note_stock((uint8_t*)stocks);
-    // The game selects the entry of the material chosen last (+0x628 index, +0x630
-    // valid). With none of a type in the inventory nothing is chosen, so the picker
+    // The game selects the entry of the material chosen last (STOCK_SEL_IDX index,
+    // STOCK_SEL_OK valid). With none of a type in the inventory nothing is chosen, so the picker
     // cannot scroll and the hammer has no material: select the first entry instead.
     if (creative_on() && building && g_stockAdd)
         for (int t = 2; t <= 5; t++) {
-            uint8_t* l = (uint8_t*)stocks + t * 0x648;
-            if (((StockList*)l)->count && !l[0x630]) { *(uint64_t*)(l + 0x628) = 0; l[0x630] = 1; }
+            uint8_t* l = (uint8_t*)stocks + t * g_stockStride;
+            if (((StockList*)l)->count && !l[STOCK_SEL_OK]) { *(uint64_t*)(l + STOCK_SEL_IDX) = 0; l[STOCK_SEL_OK] = 1; }
         }
     static DWORD s_diagTick = 0;
     if (creative_on() && st < 7 && GetTickCount() - s_diagTick > 10000) {
         s_diagTick = GetTickCount();
-        LOG(.str("creative: picker list ").i(st).str(" sort ").i(sb[st * 0x648 + 0x638]).str(" entries ").u(before)
-            .str(" -> ").u(((StockList*)(sb + st * 0x648))->count).str(building ? " (hammer out)" : ""));
+        LOG(.str("creative: picker list ").i(st).str(" sort ").i(sb[st * g_stockStride + STOCK_SORT]).str(" entries ").u(before)
+            .str(" -> ").u(((StockList*)(sb + st * g_stockStride))->count).str(building ? " (hammer out)" : ""));
     }
 }
 
@@ -2437,8 +2464,8 @@ static void pop_undo_hook(uint8_t* storage) {
 static void undo_begin(UndoSplit& u, void* ctx, CostList* list, const uint32_t* cost, int n) {
     memset(&u, 0, sizeof(u));
     u.ctx = (uint8_t*)ctx; u.n = n; u.cost = cost; u.list = list;
-    u.step0 = *(uint8_t**)(u.ctx + 0xf0);
-    u.storage = *(uint8_t**)(u.ctx + 0xe8);
+    u.step0 = *(uint8_t**)(u.ctx + kCtxUndoStep);
+    u.storage = *(uint8_t**)(u.ctx + kCtxUndoStorage);
     u.costsOk = u.step0 && list && (uint8_t*)list == u.step0 + 0x110 && list->data && list->count >= cost[n] &&
                 cost[0] <= cost[n] && list->count <= 8192;
     if (n > 1 && u.step0 && u.storage && readable(u.storage + 0xa00, 0x80) && g_popUndoOrig) {
@@ -2450,7 +2477,7 @@ static void undo_begin(UndoSplit& u, void* ctx, CostList* list, const uint32_t* 
 // is not committed (empty), it adds no undo record but stays inside the recorded shapes
 static void undo_before(UndoSplit& u, int i, bool commit = true) {
     if (!u.step0) return;
-    if (u.stop && u.commits > 0) { *(uint8_t**)(u.ctx + 0xf0) = nullptr; return; }
+    if (u.stop && u.commits > 0) { *(uint8_t**)(u.ctx + kCtxUndoStep) = nullptr; return; }
     if (!commit) { u.recorded++; return; }
     if (u.commits > 0) {
         uint64_t stepRecs = *(uint64_t*)(u.step0 + 0x100) - *(uint64_t*)(u.step0 + 0x108);
@@ -2459,13 +2486,13 @@ static void undo_before(UndoSplit& u, int i, bool commit = true) {
         (void)poolUsed;
         bool fits = stepRecs < 30 && (uint64_t)u.commits + 2 < poolCap &&
                     u.bytes + 2 * u.maxRec + 64 < memCap / 2;
-        if (!fits) { u.stop = true; *(uint8_t**)(u.ctx + 0xf0) = nullptr; return; }
+        if (!fits) { u.stop = true; *(uint8_t**)(u.ctx + kCtxUndoStep) = nullptr; return; }
     }
     u.headBefore = u.storage ? *(uint64_t*)(u.storage + 0xa68) : 0;
     u.recorded++; u.commits++;
 }
 static void undo_after(UndoSplit& u) {
-    if (!u.step0 || !u.storage || *(uint8_t**)(u.ctx + 0xf0) == nullptr) return;
+    if (!u.step0 || !u.storage || *(uint8_t**)(u.ctx + kCtxUndoStep) == nullptr) return;
     uint64_t d = *(uint64_t*)(u.storage + 0xa68) - u.headBefore;
     if (d < (1ull << 32)) { u.bytes += d; if (d > u.maxRec) u.maxRec = d; }
 }
@@ -2474,7 +2501,7 @@ static void undo_after(UndoSplit& u) {
 static void undo_end(UndoSplit& u) {
     g_activeSplit = nullptr; g_activeSplitTid = 0;
     if (!u.step0) return;
-    *(uint8_t**)(u.ctx + 0xf0) = u.step0;
+    *(uint8_t**)(u.ctx + kCtxUndoStep) = u.step0;
     int kept = -1;
     if (u.recorded < u.n && u.costsOk && !u.lost && u.list->data && u.list->count >= u.cost[u.n]) {
         CostEntry* e = (CostEntry*)u.list->data;
@@ -2762,7 +2789,7 @@ typedef uint8_t* (*MatConfigFn)(void* registry, uint8_t id);
 static MatConfigFn g_matConfig = nullptr;
 static bool is_roof(void* ctx, int m) {
     if (!g_matConfig || !ctx || m < 0x80) return false;
-    void* reg = *(void**)((uint8_t*)ctx + 0xf8);
+    void* reg = *(void**)((uint8_t*)ctx + kCtxRegistry);
     uint8_t* cfg = reg ? g_matConfig(reg, (uint8_t)(m - 0x80)) : nullptr;
     return cfg && cfg[0x6c] != 0;
 }
@@ -2836,7 +2863,7 @@ static uint8_t connected_fill(CostList* list, void* ctx, void* state, void* pdat
     CursorXf xf = start;
     memset(g_remVols, 0, sizeof(g_remVols));
     price_removal(list, ctx, state, &xf);
-    const int mine = pdata ? ((uint8_t*)pdata)[0x454] : 0;           // the material being placed
+    const int mine = pdata ? ((uint8_t*)pdata)[0x458] : 0;           // the material being placed
     int target = 0; float best = 0.f;
     for (int m = 1; m < 0x100; m++) if (m != mine && g_remVols[m] > best) { best = g_remVols[m]; target = m; }
     LOG(.str("connected replace: clicked material ").x(target).str(" volume ").f(best).str(", new material ").x(mine)
@@ -2886,10 +2913,10 @@ enum { WORLD_UNKNOWN = 0, WORLD_SERVER = 1, WORLD_CLIENT = 2 };
 static int world_of(CostList* list, CursorXf* xf) {
     if (!g_worldLayoutOk) return WORLD_UNKNOWN;
     uint8_t* frame = (uint8_t*)xf - 0xc0;          // caller's rbp
-    if (!readable(frame + 0x50, 8) || !readable(frame + 0x220, 8)) return WORLD_UNKNOWN;
-    uint8_t* undoStep = *(uint8_t**)(frame + 0x220);
+    if (!readable(frame + 0x50, 8) || !readable(frame + g_frameUndoStep, 8)) return WORLD_UNKNOWN;
+    uint8_t* undoStep = *(uint8_t**)(frame + g_frameUndoStep);
     if (undoStep && (uint8_t*)list == undoStep + 0x110) return WORLD_SERVER;
-    if ((uint8_t*)list == frame + 0x430) return WORLD_CLIENT;
+    if ((uint8_t*)list == frame + g_frameLocalList) return WORLD_CLIENT;
     return WORLD_UNKNOWN;
 }
 
@@ -3350,7 +3377,7 @@ static double ms_since(const LARGE_INTEGER& t0) {
     return (double)(t.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart;
 }
 
-static bool is_server_ctx(void* ctx) { return ctx && *(void**)((uint8_t*)ctx + 0xf0) != nullptr; }
+static bool is_server_ctx(void* ctx) { return ctx && *(void**)((uint8_t*)ctx + kCtxUndoStep) != nullptr; }
 
 // ---- connected removal (fill bucket, right click)
 // Removal builds a 256-entry "may remove" table per material (48f1c0) in both the dry
@@ -4008,7 +4035,7 @@ static bool freecam_aim(uint8_t* src, uint8_t* item, CursorXf* aim) {
     return true;
 }
 static void remote_clicks(uint8_t* src, uint8_t flags) {
-    const uint64_t d = *(uint64_t*)(src + 0x3a8);      // PlayerDigitalInput: bit 0 MainhandAction, bit 4 SecondaryBuildingAction
+    const uint64_t d = *(uint64_t*)(src + kInDigital);      // PlayerDigitalInput: bit 0 MainhandAction, bit 4 SecondaryBuildingAction
     const uint64_t rise = d & ~g_prevDigital;
     g_prevDigital = d;
     remote_update();
@@ -4044,7 +4071,7 @@ static uint64_t input_encode_hook(uint8_t* out, uint8_t* src, uint8_t* flags, ui
     // corner (as the cursor a click there would have: corner centre minus corner 1's offset,
     // corner 1's rotation), so the server builds it like a two-click area
     CursorXf exSaved[2]; bool exPatch = false;
-    if (item && src && exact_on() && g_exactArmed && remote_session() && (*(uint64_t*)(src + 0x3a8) & ~g_prevDigital & 0x11)) {
+    if (item && src && exact_on() && g_exactArmed && remote_session() && (*(uint64_t*)(src + kInDigital) & ~g_prevDigital & 0x11)) {
         EnterCriticalSection(&g_stateLock);
         const I3 c = g_exactPhase ? g_exactC[1] : g_exactC[0];
         CursorXf x = *(CursorXf*)(src + 0x2f8);
@@ -4063,7 +4090,7 @@ static uint64_t input_encode_hook(uint8_t* out, uint8_t* src, uint8_t* flags, ui
     if (out && src) {
         const uint64_t prev = g_prevDigital;
         remote_clicks(src, flags ? *flags : 0);         // first: this packet carries the click's result
-        if (patch && (*(uint64_t*)(src + 0x3a8) & ~prev & 0x11))
+        if (patch && (*(uint64_t*)(src + kInDigital) & ~prev & 0x11))
             LOG(.str("free camera aim sent: (").fix(aim.pos[0]).c(',').fix(aim.pos[1]).c(',').fix(aim.pos[2]).c(')'));
         EnterCriticalSection(&g_stateLock);
         const uint32_t st = net_client_state();
@@ -5088,7 +5115,7 @@ static struct {
     void (*endScroll)(void* state);
     float (*scrollSpeed)(void* state);
 } ui;
-enum { STYLE_TITLE = 0x11d44, STYLE_BODY = 0x10bbc };   // text styles in the UI bundle
+enum { STYLE_TITLE = 0x1236c, STYLE_BODY = 0x111e4 };   // text styles in the UI bundle
 
 static UiTextString ui_str(const char* t) {
     UiTextString s{ t, 0, 0xcbf29ce484222325ull };          // FNV-1a 64, as the game hashes it
@@ -5360,9 +5387,9 @@ static bool ui_scroll_begin(uint8_t* st, size_t stSize, float* offset, float wid
     float* pad = (float*)(prm + 0x18);
     pad[0] = 0; pad[1] = 10; pad[2] = 0; pad[3] = 0;
     uint8_t* bar = prm + 0x44;                          // GameUiScrollbarParameterData
-    memcpy(bar + 0x04, bundle + 0xfb04, 8);             // range colour
-    memcpy(bar + 0x24, bundle + 0xfac4, 0x20);          // range texture
-    memcpy(bar + 0x44, bundle + 0xfa84, 0x20);          // slider texture
+    memcpy(bar + 0x04, bundle + 0x1012c, 8);             // range colour
+    memcpy(bar + 0x24, bundle + 0x100ec, 0x20);          // range texture
+    memcpy(bar + 0x44, bundle + 0x100ac, 0x20);          // slider texture
     bar[0x7c] = 1;                                      // textured slider
     float* w = (float*)(bar + 0x80);
     w[0] = 24; w[1] = 24; w[2] = 24; w[3] = 20;
@@ -5416,15 +5443,16 @@ static void bind_key(int vk) {
 }
 
 // Bottom-right key hints like the game's menus. A hint shows the key of a UiActionId
-// (1 = Back, the Esc key); custom label flag @+0x1b, label TextString @+0x20.
+// (1 = Back, the Esc key). A hint is 0x50 bytes (0x48 before the 2026-12-01 update): custom
+// label flag @+0x38 (@+0x1b before), label TextString @+0x20.
 enum { UI_ACTION_BACK = 1 };
 static void draw_hint_bar() {
-    alignas(16) static uint8_t hints[16 * 0x48];
+    alignas(16) static uint8_t hints[16 * 0x50];
     int n = 0;
     auto add = [&](uint8_t action, const char* label) {
-        uint8_t* h = hints + n++ * 0x48;
+        uint8_t* h = hints + n++ * 0x50;
         ui.makeHint(h, action, 1);
-        h[0x1b] = 1;
+        h[0x38] = 1;
         *(UiTextString*)(h + 0x20) = ui_str(label);
     };
     add(UI_ACTION_BACK, T(g_bindWaiting >= 0 ? S_MENU_CANCEL : S_MENU_CLOSE));
@@ -5440,7 +5468,7 @@ static const Str g_pageNames[kMenuPages] = { S_MENU_KEYS, S_MENU_OPTIONS };
 static bool g_modTabs = false;                       // the tab bar being drawn is the mod's
 
 // Tab list of the game's tab bar: the mod's pages while it draws its bar. A tab is 0x40
-// bytes: shortcut @+1 (0x8c none; 0x8b before patch 1), label TextString @+0x18, active @+0x30, hover and
+// bytes: shortcut @+1 (0x8d none; 0x8c before the 2026-12-01 update, 0x8b before patch 1), label TextString @+0x18, active @+0x30, hover and
 // interactive @+0x31/+0x32, opacity @+0x34. The list grows like the game's vectors:
 // {data, count, capacity, grow fn}; the bar passes inline room for 10.
 static void* mod_tab_list(uint8_t menu, void* list, void* state) {
@@ -5452,7 +5480,7 @@ static void* mod_tab_list(uint8_t menu, void* list, void* state) {
         if (n >= (uint64_t)v[2]) break;
         uint8_t* t = v[0] + n * 0x40;
         memset(t, 0, 0x40);
-        t[1] = 0x8c;                              // GameplayAction::Count (0x8b before patch 1)
+        t[1] = 0x8d;                              // GameplayAction::Count (0x8c before the 2026-12-01 update)
         *(UiTextString*)(t + 0x18) = ui_str(T(g_pageNames[k]));
         t[0x30] = g_menuPage == k;
         t[0x31] = 1; t[0x32] = 1;
@@ -5818,9 +5846,9 @@ static void hud_mark(bool on) {
     ui.beginBox(box, 0);
     ui.setSize(ui_node(box), UiVec2{ 21.f, 21.f });
     UiColor white{ 0xffffffff, 1.0f };
-    const void* color = on ? (const void*)&white : (const void*)(bundle + 0xd658);
+    const void* color = on ? (const void*)&white : (const void*)(bundle + 0xdc14);
     uint32_t handle = 0;
-    uint32_t* h = ui.resolveImage(ui.imageCtx(), &handle, bundle + (on ? 0x10084 : 0x10074));
+    uint32_t* h = ui.resolveImage(ui.imageCtx(), &handle, bundle + (on ? 0x106ac : 0x1069c));
     ui.drawImage(box, h, color);
     ui.endBox(box);
 }
@@ -6006,8 +6034,8 @@ static void soft_backdrop(void* box, const float* node) {
     const float rect[4] = { node[0] - 8, node[1] - 4, node[2] + 16, node[3] + 8 };
     float c = (rect[2] < rect[3] ? rect[2] : rect[3]) * 0.5f;
     alignas(16) const float radii[4] = { c, c, c, c };
-    alignas(16) uint8_t tex[16]; memcpy(tex, bundle + 0xd530, 16);
-    alignas(16) float borders[4]; memcpy(borders, bundle + 0xd540, 16);
+    alignas(16) uint8_t tex[16]; memcpy(tex, bundle + 0xdaec, 16);
+    alignas(16) float borders[4]; memcpy(borders, bundle + 0xdafc, 16);
     alignas(16) uint8_t layer[0x80] = {};
     bool plain = blur_style() == BLUR_NONE;
     bool layered = blur_layer_begin(layer, box, 10.f);
@@ -6166,27 +6194,27 @@ static void draw_radial() {
         bool layered = blur_layer_begin(layer, wheel, 30.f);   // the game's wheel: margin 30
         if (blur_style() == BLUR_NONE) {                      // dark disc: the mask image as a plain image
             blur_log(3, big, 0, nullptr);
-            ui.drawRect(wheel, big, ui_image(bundle, 0xdd60), 0x3f800000a0000000ull);
+            ui.drawRect(wheel, big, ui_image(bundle, 0xe330), 0x3f800000a0000000ull);
         } else {
             blur_log(3, big, 3, layered ? layer : nullptr);
             ui.blurBehind(*g_uiCtxGlobal, big, white);
             ui.drawRect(wheel, big, 0, 0x3f80000040000000ull);        // 25% black
             ui.boxBlend(wheel, 3);
-            ui.drawRect(wheel, big, ui_image(bundle, 0xdd60), white); // itemWheel.blurredBackgroundMask
+            ui.drawRect(wheel, big, ui_image(bundle, 0xe330), white); // itemWheel.blurredBackgroundMask
             ui.boxBlend(wheel, 0);
         }
         const float cd[4] = { x + w * (0.5f - kWheelDisc * 0.5f), y + h * (0.5f - kWheelDisc * 0.5f), w * kWheelDisc, h * kWheelDisc };
-        ui.drawRect(wheel, cd, ui_image(bundle, 0xdd00), *(uint64_t*)(bundle + 0xdcf8));   // background, previewCenterColor
-        uint64_t accent = *(uint64_t*)(bundle + 0xd640);
+        ui.drawRect(wheel, cd, ui_image(bundle, 0xe2d0), *(uint64_t*)(bundle + 0xe2c8));   // background, previewCenterColor
+        uint64_t accent = *(uint64_t*)(bundle + 0xdbfc);
         float cx = x + w * 0.5f, cy = y + h * 0.5f;
         LONG sel = g_radialSel;
         if (sel >= 0 && sel < count) {                    // itemWheel.direction, turned to the slot
             float s = w * kWheelDisc * 1.16f;
             const float ar[4] = { cx - s * 0.5f, cy - s * 0.5f, s, s };
-            ui.drawRotated(wheel, ar, slot_angle(sel, count), ui_image(bundle, 0xdd10), accent);
+            ui.drawRotated(wheel, ar, slot_angle(sel, count), ui_image(bundle, 0xe2e0), accent);
         }
         float rd = w * kWheelDisc * 0.62f;
-        uint32_t dot = ui_image(bundle, 0xbb68);
+        uint32_t dot = ui_image(bundle, 0xbfc8);
         for (int k = 0; k < count; k++) {
             const float dr[4] = { cx + g_slotCos[k] * rd - 12.f, cy + g_slotSin[k] * rd - 12.f, 24.f, 24.f };
             uint64_t c = k == sel ? accent : (accent & 0xffffffff00ffffffull) | 0x80000000ull;   // others at half alpha
@@ -6378,10 +6406,11 @@ static void install_menu() {
     {   // the small on/off mark for the HUD rows (optional)
         uint8_t* t = find_unique("UiSmallToggle", SIG_UI_SMALL_TOGGLE);
         uint8_t* sz = find_unique("UiSize", SIG_UI_SIZE);
-        if (t && sz && t[0x40] == 0xE8 && t[0x52] == 0xE8 && t[0x62] == 0xE8) {
+        // drawImage's call: +0x61 since the 2026-12-01 update (lea rcx,[rbp-0x50] is 4 bytes; +0x62 before)
+        if (t && sz && t[0x40] == 0xE8 && t[0x52] == 0xE8 && t[0x61] == 0xE8) {
             ui.setSize = (void (*)(void*, UiVec2))sz;
             ui.resolveImage = (uint32_t* (*)(void*, uint32_t*, const void*))(t + 0x57 + *(int32_t*)(t + 0x53));
-            ui.drawImage = (void (*)(void*, const uint32_t*, const void*))(t + 0x67 + *(int32_t*)(t + 0x63));
+            ui.drawImage = (void (*)(void*, const uint32_t*, const void*))(t + 0x66 + *(int32_t*)(t + 0x62));
             ui.imageCtx = (void* (*)())(t + 0x45 + *(int32_t*)(t + 0x41));
         }
     }
@@ -6814,8 +6843,12 @@ static DWORD WINAPI init_thread(void*) {
     g_cursorLayoutOk = cc && pc && pc > cc && pc - cc < 0x400;
     // the cursor read is the E8 inside the signature; the hook tells worlds apart by
     // rbp+0x50, which the blueprint system tests (cmp qword [rbp+0x50],0) before ServerCheck
+    // (sc - 0x6b on 1.0.1.2, sc - 0x69 since the 2026-12-01 update)
     static const uint8_t kUndoTest[5] = { 0x48, 0x83, 0x7D, 0x50, 0x00 };
-    if (g_cursorLayoutOk && sc && sc - 0x6b > cc && !memcmp(sc - 0x6b, kUndoTest, 5)) {
+    uint8_t* undoTest = nullptr;
+    for (int o = 0x60; sc && o <= 0x80 && !undoTest; o++) if (sc - o > cc && !memcmp(sc - o, kUndoTest, 5)) undoTest = sc - o;
+    if (sc) { g_frameUndoStep = *(int32_t*)(sc + 3); g_frameLocalList = *(int32_t*)(sc + 0x4d); }
+    if (g_cursorLayoutOk && sc && undoTest) {
         uint8_t* site = cc + 15;
         g_cursorGetOrig = (CursorGetFn)(site + 5 + *(int32_t*)(site + 1));
         // rbx = the building item (mov rbx, rax; test rax, rax; je after its lookup)
@@ -6849,10 +6882,13 @@ static DWORD WINAPI init_thread(void*) {
         }
         uint8_t* st = find_unique("Stocks", SIG_STOCKS);
         auto rel = [](uint8_t* at) -> uint8_t* { return at[0] == 0xE8 ? at + 5 + *(int32_t*)(at + 1) : nullptr; };
-        if (st && memcmp(st + 0x867, "\x48\x69\xC8\x48\x06\x00\x00", 7) == 0 &&
-            memcmp(st + 0x78f, "\x48\x8D\xBE\xF8\x2B\x00\x00", 7) == 0 &&
+        // the list stride (imul rcx, rax, stride) and the shown type (lea rdi, [rsi + type]): 0x648 / 0x2bf8
+        // before the 2026-12-01 update, 0xa20 / 0x46e0 since
+        if (st && memcmp(st + 0x867, "\x48\x69\xC8", 3) == 0 && memcmp(st + 0x78f, "\x48\x8D\xBE", 3) == 0 &&
+            *(int32_t*)(st + 0x86a) >= 0x648 && *(int32_t*)(st + 0x86a) < 0x2000 && *(int32_t*)(st + 0x792) == 7 * *(int32_t*)(st + 0x86a) &&
             st[0x194] == 0x44 && st[0x195] == 0x8B && st[0x196] == 0x05 &&
             rel(st + 0x876) && rel(st + 0x705) && rel(st + 0x721) && rel(st + 0x89d) && rel(st + 0xa76)) {
+            g_stockStride = *(int32_t*)(st + 0x86a); g_stockType = *(int32_t*)(st + 0x792);
             g_stockAdd = (StockAddFn)rel(st + 0x876);
             g_itemGroups = (RegistryFn)rel(st + 0x705);
             g_iterBegin = (IterBeginFn)rel(st + 0x721);
@@ -7042,8 +7078,8 @@ static DWORD WINAPI init_thread(void*) {
     }
     LOG(.str("area preview: ").str(g_hoverFxOrig ? "available" : "not available").str(", 3D box ")
         .str(g_zoneVisOrig ? "available" : "not available"));
-    uint8_t* cxf = find_hookable("CursorTransform", SIG_CURSOR_XF, 5);
-    if (cxf) g_cxOrig = (CursorXfFn)hook(cxf, 5, (void*)&cursor_xf_hook);
+    uint8_t* cxf = find_hookable("CursorTransform", SIG_CURSOR_XF, 7);
+    if (cxf) g_cxOrig = (CursorXfFn)hook(cxf, 7, (void*)&cursor_xf_hook);
     if (g_cxOrig) g_cxFn = cxf;
     install_overlap();                              // also on a dedicated server
     install_objects();
