@@ -1821,3 +1821,8 @@ Layout changes the mod now follows:
   Inspect call at ia+0xd0; the transaction's info init is inlined (all zero, word +0 = 1);
   current entity +0x1f4, tx init +0x226, begin +0x236, commit +0x2ff, abort +0x337, free
   +0x343. Physics ray a14ba0 at +0x28, list grow fn lea at -0x1d8, free call at +0xc1.
+
+### 0.35.2 release (2026-12-01)
+
+Released from 0.35.2-dev1 (tested good in game and on the dedicated server by Aleksander:
+building tools, objects and placing items from the hotbar). No code changes since dev1.
