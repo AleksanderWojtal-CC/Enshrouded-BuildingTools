@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.3-dev1"
+#define MOD_VERSION "0.35.3"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {

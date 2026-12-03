@@ -1840,3 +1840,7 @@ client (UiBeginText 0xb23c90, piece check call 0x2dc4f1), the 1.0.1.2 client (0x
   them. The unit test writes both patches into the real .text and checks the lookups.
 - Kiln 0.2.0-dev.32.12 no longer patches PlaceProp's first bytes, so PropPlaceCall matches
   again with Kiln.
+
+### 0.35.3 release (2026-12-03)
+
+Released from 0.35.3-dev1 (tested good in game by Aleksander). No code changes since dev1.

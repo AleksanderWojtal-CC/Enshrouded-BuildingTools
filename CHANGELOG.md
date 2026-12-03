@@ -3,7 +3,7 @@
 Each `## x.y.z` section is used as the release notes on GitHub and as the file
 changelog on Nexus Mods, so keep it short and written for players.
 
-## 0.35.3-dev1
+## 0.35.3
 
 - Works next to Transmog Station: it hooks two places the mod looked for byte by byte, so
   the menu, the tools wheel, the exact window and "building pieces as blocks" stayed off with
