@@ -85,7 +85,8 @@ A mod for **Enshrouded** (the update of 2026-12-01; single player and dedicated 
   refused in a world you joined, including dedicated servers. `[Keys] PlaceItem`.
 - **Tools wheel** (hold Caps Lock): a blurred wheel drawn with the game's own wheel;
   point the mouse at an option and let go. It shows only what applies right now
-  (Replace style while Replace is on, fill and corners in Area mode).
+  (Replace style while Replace is on, fill and corners in Area mode). The dead zone in its
+  middle can be made bigger for shaky hands (Options tab, or `[Interface] WheelDeadZone`).
 - **Pick your tools**: the menu's Options tab switches whole tools on or off (Replace, Area
   mode, Area shapes, Free placement, Object lines, Blueprints, Creative building, Magic chests of all bases). A tool
   that is off gives its keys back to the game and leaves the hints and the wheel.
@@ -142,7 +143,8 @@ and to the middle or side mouse buttons. The Keys tab scrolls; its Quick keys se
 that set one option directly (Prefab or Area mode, Replace on or off, each replace style,
 each area fill, creative building). Thickness, roof overhang, round solid / hollow and
 round / diagonal standing / lying have their own keys too,
-unassigned at first.
+unassigned at first. "Reset all keys to default" on the Keys tab sets every key back; closing
+the menu after changing keys asks whether to keep the changes or discard them.
 
 What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -213,6 +215,13 @@ can start in either order. Only the building systems' own `PayCost` calls are re
 XHL Vein Mining checks that the pickaxe's reward call still goes to `PayCost` and stays off
 otherwise. Use 0.35.1 or later with Creative Mode 3.2: it patches the play-state UI's screen
 dispatch, and older versions show "menu: not available (UI code not found)" with it.
+
+**Transmog Station** hooks the start of a UI text function and the code right after a check
+the dismantle system makes, both of which Building Tools looks up byte by byte. Since 0.35.3
+the mod finds the first by the rest of its code (and calls it through Transmog Station's
+hook) and leaves the patched bytes of the second out of its pattern, so the menu, the tools
+wheel, the exact window and building pieces as blocks work with it. Thanks to James/Frostdev
+(Kiln) for finding both places.
 
 **GreeneyeDS mods** (Find, The Worst Map Mod, Quick Deposit, Continue) load with their own
 `dbgcore.dll` and need no chain entry. Find and The Worst Map Mod hook the start of the

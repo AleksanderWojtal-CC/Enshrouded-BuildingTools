@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.2"
+#define MOD_VERSION "0.35.3-dev1"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -156,6 +156,7 @@ static void open_log() {
 }
 
 // -------------------------------------------------------------------- config
+static const int kWheelDeadMin = 10, kWheelDeadMax = 90;   // tools wheel dead zone, percent of the reach
 struct Config {
     int keyStructure = VK_F6;
     int keyReplace   = VK_F7;
@@ -190,6 +191,7 @@ struct Config {
     int fillLimit    = 500;    // most shapes one connected replace (fill bucket) may repaint
     int globalChests = 0;      // building and crafting use the magic chests of every base
     int keyRadial    = VK_CAPITAL;  // hold: tools wheel (radial menu)
+    int wheelDead    = 25;     // tools wheel: centre dead zone, percent of the pointer's reach (kWheelDeadMin..Max)
     int keyStyleFull = 0, keyStyleOverlap = 0, keyStyleConnected = 0;   // quick keys: set an option directly
     int keyFillSolid = 0, keyFillHollow = 0, keyFillWalls = 0, keyFillRoof = 0;
     int keyRoofTurn  = 'R';            // turn the roof (only in Area mode with the roof fill)
@@ -371,6 +373,8 @@ static void write_full_ini(const Config& c) {
      .t("; Mod state and keys as rows of the game's building box, bottom right (1 = on)\r\nHudRows=").i(c.hudRows).t("\r\n")
      .t("; Sound: 1 = game sounds, 2 = Windows sounds, 0 = off\r\nSound=").i(c.sound).t("\r\n")
      .t("; Item pop-up when Replace gives materials back (1 = on)\r\nRefundPopup=").i(c.refundPopup).t("\r\n")
+     .t("; Tools wheel: how far the mouse moves (percent of the wheel's reach, 10 to 90) before an option\r\n")
+     .t(";     is highlighted; bigger = steadier for shaky hands\r\nWheelDeadZone=").i(c.wheelDead).t("\r\n")
      .t("; Text language: auto = as the game, or en, de, fr, it, ja, ko, pl, pt-BR, ru, es, th, tr,\r\n")
      .t(";     uk, zh-CN, zh-TW (files in the BuildingTools-Languages folder)\r\nLanguage=").t(c.language).t("\r\n")
      .t("\r\n[Debug]\r\nLog=").i(c.log).t("\r\n")
@@ -429,6 +433,8 @@ static void load_config() {
     g_cfg.fillLimit    = ini_int(L"Limits", L"FillLimit", 500);
     g_cfg.globalChests = ini_int(L"Chests", L"GlobalMagicChests", 0) != 0;
     g_cfg.keyRadial    = ini_int(L"Keys", L"RadialMenu", VK_CAPITAL);
+    g_cfg.wheelDead    = ini_int(L"Interface", L"WheelDeadZone", 25);
+    if (g_cfg.wheelDead < kWheelDeadMin || g_cfg.wheelDead > kWheelDeadMax) g_cfg.wheelDead = 25;
     g_cfg.keyStyleFull = ini_int(L"Keys", L"StyleFull", 0);
     g_cfg.keyStyleOverlap   = ini_int(L"Keys", L"StyleOverlap", 0);
     g_cfg.keyStyleConnected = ini_int(L"Keys", L"StyleConnected", 0);
@@ -542,7 +548,8 @@ static void load_config() {
         ini_int(L"Tools", L"AreaShapes", -1) == -1 || ini_int(L"Objects", L"Count", -1) == -1 ||
         ini_int(L"Debug", L"Profile", -1) == -1 || ini_int(L"Blueprints", L"Objects", -1) == -1 ||
         ini_int(L"Objects", L"TurnStep", -1) == -1 || ini_int(L"Keys", L"ObjectKeysLayout", -1) == -1 ||
-        ini_int(L"Debug", L"DumpItems", -1) == -1 || ini_int(L"Keys", L"PlaceItem", -1) == -1)
+        ini_int(L"Debug", L"DumpItems", -1) == -1 || ini_int(L"Keys", L"PlaceItem", -1) == -1 ||
+        ini_int(L"Interface", L"WheelDeadZone", -1) == -1)
         write_full_ini(g_cfg);
 }
 
@@ -835,6 +842,7 @@ static const char* SIG_UI_LAYOUT       = "0F B7 02 66 89 41 6E C3 CC CC CC CC CC
 static const char* SIG_UI_STRETCH      = "48 89 91 90 00 00 00 C3 CC CC CC CC CC CC CC CC 88 51 6D C3 CC CC CC CC";
 static const char* SIG_UI_WIDTH        = "0F 57 C0 C7 81 90 00 00 00 00 00 00 00 F3 0F 5F C8 F3 0F 11 49 78 F3 0F 11 89 88 00 00 00";
 static const char* SIG_UI_FANCY_BOX    = "48 8B C4 55 41 56 48 8D A8 B8 FE FF FF 48 81 EC 38 02 00 00 48 89 58 20";
+// UiBeginText: Transmog Station hooks it (a 5-byte jmp at the start): looked up with find_hookable
 static const char* SIG_UI_BEGIN_TEXT   = "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 41 56 48 83 EC 50 48 8B DA 41 0F B6 F9";
 static const char* SIG_UI_END_TEXT     = "40 55 56 57 48 8D 6C 24 B9 48 81 EC F0 00 00 00 0F 29 BC 24 B0 00 00 00";
 // settingOption(params, u8* value): a settings row with arrows, as in the game's options.
@@ -956,8 +964,11 @@ static const char* SIG_CURSOR_QUERY = "4C 8D 4C 24 ?? C6 44 24 28 00 4D 8B C6 66
 // System dependency copy, and the dismantle system's call of it (writer at +0x180)
 static const char* SIG_SYS_DEPS = "48 89 5C 24 10 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 60 4C 8B 09 48 8B D9";
 // Dismantle system: 9b83c0 call right before the aimed-entity check (piece or blocks); the
-// state pointer's frame offset (rbp+0x1f8 on 1.0, 0x1d8 on patch 1) is read from the mov at +0x19
-static const char* SIG_PIECE_CHECK_CALL = "48 8B 95 ?? ?? ?? ?? 49 8B CD E8 ?? ?? ?? ?? 8B D8 85 C0 0F 85 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 48 8B 58 78";
+// state pointer's frame offset (rbp+0x1f8 on 1.0, 0x1d8 on patch 1) is read from the mov at +0x19.
+// The 10 bytes after the call (mov ebx,eax; test eax,eax; jne rel32 at +0xF) are wildcards:
+// Transmog Station puts a jump to its own code there (found by James of Frostdev, Kiln);
+// still unique on the clients and the server, and the call and the offset are outside them.
+static const char* SIG_PIECE_CHECK_CALL = "48 8B 95 ?? ?? ?? ?? 49 8B CD E8 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 48 8B 58 78";
 static const char* SIG_DISM_DEPS = "41 B8 ?? 01 00 00 48 8D 95 ?? ?? ?? ?? 4C 8B E9 E8";
 // Client cursor hover highlight (runs every frame)
 static const char* SIG_HOVER_FX = "48 89 5C 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 41 20 4D 8B E0";
@@ -4622,7 +4633,8 @@ static void wheel_layout(int n) {
 static float slot_angle(int k, int n) { return -1.5707963f + (float)k * 6.2831853f / (float)n; }
 static float fsqrt(float x) { float r; __asm__("sqrtss %1, %0" : "=x"(r) : "x"(x)); return r; }
 static void radial_move(float dx, float dy) {
-    const float kReach = 120.f, kDead = 30.f;      // pixels of mouse travel
+    // pixels of mouse travel; the dead zone is a part of the reach (Options, [Interface] WheelDeadZone)
+    const float kReach = 120.f, kDead = kReach * (float)g_cfg.wheelDead / 100.f;
     float x = g_radialX + dx, y = g_radialY + dy, d2 = x * x + y * y;
     if (d2 > kReach * kReach) { float f = kReach / fsqrt(d2); x *= f; y *= f; d2 = kReach * kReach; }
     g_radialX = x; g_radialY = y;
@@ -4961,6 +4973,10 @@ static ToggleScreenFn g_toggleScreen = nullptr;
 static PlayUiFn g_playUiOrig = nullptr, g_modScreenOrig = nullptr;
 static uint8_t** g_uiCtxGlobal = nullptr;          // the UI context pointer (rip global)
 static volatile LONG g_bindWaiting = -1;           // key action in the menu waiting for its new key
+static volatile LONG g_keysAsk = 0;                // the "keep the key changes?" pop-up is up (closing the menu with changed keys)
+static volatile DWORD g_keysEscTick = 0;          // Esc while that pop-up applies (input thread -> UI thread)
+static void keys_snapshot();
+static bool keys_esc();
 static bool g_tabsHooked = false;                   // the game's tab bar shows the menu's pages
 
 // Same chain and null checks as the play-state UI itself, which reads it right after.
@@ -4979,6 +4995,7 @@ static void draw_radial();
 // the game, or the hammer's screens (29..37; the menu goes back to 29 when opened from there)
 static bool wheel_screen(LONG s) { return s == SCREEN_INGAME || (s >= 29 && s <= 37); }
 static volatile DWORD g_escCloseTick = 0;           // Esc closed the menu / exact window (input thread)
+static DWORD g_keysEscDone = 0;                      // the last Esc handled for the keys pop-up (UI thread)
 static volatile LONG g_objWinShown = 0;           // the object settings window was drawn (objects.h)
 static void obj_window_closed();
 static void play_ui_hook(void* a, void* b, void* c, void* d) {
@@ -5037,18 +5054,28 @@ static void play_ui_hook(void* a, void* b, void* c, void* d) {
                 else LOG(.str("exact: window closed, building"));
             }
         }
-        if (req == 1 && openable) { g_toggleScreen(*g_uiCtxGlobal, SCREEN_MOD); LOG(.str("menu: open")); }
+        if (req == 1 && openable) { keys_snapshot(); g_keysAsk = 0; g_toggleScreen(*g_uiCtxGlobal, SCREEN_MOD); LOG(.str("menu: open")); }
         else if (req == 1) { g_objWin = 0; LOG(.str("menu: not opened, screen ").i(*scr).str(" is up")); }
         else if (req == 2 && *scr == SCREEN_MOD) { g_toggleScreen(*g_uiCtxGlobal, SCREEN_INGAME); LOG(.str("menu: close")); }
         if (*scr != last) {
             LOG(.str("hud screen ").i(last).str(" -> ").i(*scr));
             // Esc on our screen: the game opens its system menu; go back to the game instead.
-            if ((last == SCREEN_MOD || GetTickCount() - g_escCloseTick < 500) && *scr == 2) {
+            // with changed keys the menu stays: the pop-up comes up, or goes and leaves the keys
+            if (last == SCREEN_MOD && *scr == 2 && keys_esc()) {
+                g_keysEscDone = GetTickCount(); g_keysEscTick = 0;
+                g_toggleScreen(*g_uiCtxGlobal, SCREEN_MOD); LOG(.str("menu: esc, the menu stays"));
+            } else if ((last == SCREEN_MOD || GetTickCount() - g_escCloseTick < 500) && *scr == 2) {
                 g_escCloseTick = 0; g_toggleScreen(*g_uiCtxGlobal, SCREEN_INGAME); LOG(.str("menu: esc, back to game"));
             }
             last = *scr;
         }
         g_menuOpen = *scr == SCREEN_MOD;
+        if (DWORD t = g_keysEscTick) {                    // Esc the game did not turn into its system menu
+            if (GetTickCount() - t > 250) {
+                g_keysEscTick = 0;
+                if (g_menuOpen && GetTickCount() - g_keysEscDone > 600) keys_esc();
+            }
+        }
         if (!g_menuOpen) g_bindWaiting = -1;
         if (!g_menuOpen && g_objWinShown) obj_window_closed();
     }
@@ -5245,6 +5272,16 @@ static void draw_tool_rows() {
         g_cfg.globalChests = v != 0; write_full_ini(g_cfg);
         LOG(.str("magic chests of all bases -> ").i(v));
     }
+    {   // tools wheel dead zone: 10% .. 90% of the pointer's reach in steps of 5 (an ini value between steps shows the step below)
+        static char txt[17][8];
+        const char* pct[17];
+        const int steps = (kWheelDeadMax - kWheelDeadMin) / 5 + 1;
+        for (int k = 0; k < steps; k++) { Buf b; b.i(kWheelDeadMin + 5 * k).c('%'); copy_text(txt[k], b.z(), sizeof txt[k]); pct[k] = txt[k]; }
+        if (ui_option(T(S_OPT_WHEEL_DEAD), pct, steps, (g_cfg.wheelDead - kWheelDeadMin) / 5, &v)) {
+            g_cfg.wheelDead = kWheelDeadMin + 5 * v; write_full_ini(g_cfg);
+            LOG(.str("tools wheel dead zone -> ").i(g_cfg.wheelDead).c('%'));
+        }
+    }
     // language: as the game, or one by hand (saved as Language= in the ini)
     const char* langs[1 + kLanguageCount];
     langs[0] = T(S_OPT_LANGUAGE_GAME);
@@ -5403,8 +5440,10 @@ static bool ui_scroll_begin(uint8_t* st, size_t stSize, float* offset, float wid
     return true;
 }
 
+static void keys_reset_defaults();
 static void draw_keys() {
     ui_text(T(g_bindWaiting >= 0 ? S_MENU_KEYS_WAITING : S_MENU_KEYS_HELP), STYLE_BODY);
+    if (ui_button(T(S_MENU_RESET_KEYS), g_bindWaiting < 0 && !g_keysAsk)) keys_reset_defaults();
     alignas(16) static uint8_t st[0x500];
     alignas(16) uint8_t list[0x40] = {};
     static float offset[4];                                 // the scroll position, kept between frames
@@ -5442,6 +5481,87 @@ static void bind_key(int vk) {
     LOG(.str("menu: ").str(kStrEn[g_keyActions[k].label]).str(" -> ").str(n));
 }
 
+// The keys as the menu opened: closing it with other keys asks first (keep / discard / back),
+// and "Reset all keys to default" sets them all to the mod's defaults (asks the same way).
+static int g_keysOpened[kKeyActions];
+static void keys_snapshot() { for (int k = 0; k < kKeyActions; k++) g_keysOpened[k] = *g_keyActions[k].key; }
+static bool keys_changed() {
+    for (int k = 0; k < kKeyActions; k++) if (g_keysOpened[k] != *g_keyActions[k].key) return true;
+    return false;
+}
+static void keys_set(const int* v, const char* why) {
+    for (int k = 0; k < kKeyActions; k++) *g_keyActions[k].key = v[k];
+    write_full_ini(g_cfg);
+    InterlockedIncrement(&g_keysVersion);
+    LOG(.str("menu: keys ").str(why));
+}
+static void keys_reset_defaults() {
+    static const Config def;                              // the defaults of a new ini
+    int v[kKeyActions];
+    for (int k = 0; k < kKeyActions; k++)
+        v[k] = *(const int*)((const uint8_t*)&def + ((const uint8_t*)g_keyActions[k].key - (const uint8_t*)&g_cfg));
+    keys_set(v, "reset to default");
+}
+// The menu (not the exact or object window) is up with changed keys: closing it asks first.
+static bool keys_pending() { return g_menuOpen && !g_exactOpen && !g_objWin && keys_changed(); }
+// Input thread, the menu key: true = the menu stays up and the pop-up asks.
+static bool keys_ask() {
+    if (!keys_pending()) return false;
+    g_keysAsk = 1;
+    LOG(.str("menu: keys changed, asking to keep them"));
+    return true;
+}
+// UI thread, Esc: the pop-up goes (back to the keys) or comes up. False = Esc closes the menu.
+// The game answers Esc on the menu's screen with its system menu (screen 2): the play-state
+// hook turns that back into the menu, or the input thread's Esc does it if no screen change came.
+static bool keys_esc() {
+    if (g_keysAsk) { g_keysAsk = 0; LOG(.str("menu: esc, back to the keys")); return true; }
+    if (!g_exactOpen && !g_objWin && keys_changed()) { g_keysAsk = 1; LOG(.str("menu: keys changed, asking to keep them")); return true; }
+    return false;
+}
+
+// The pop-up over the menu, as the game's popups (reportSharedWorldPopup): full screen,
+// modal on layer 0x1b (the menu below takes no input), dimmed, a centred panel with the
+// game's popup frame, title and text, and the game's buttons.
+static void draw_keys_ask() {
+    alignas(16) uint8_t win[0x40] = {}, root[0x40] = {}, panel[0x40] = {}, btns[0x40] = {}, fb[0xc0] = {};
+    UiStringView name{ "buildingToolsKeysAsk", 20 };
+    g_beginWindow(win, &name, 1, 0x1b, -1, 1);
+    ui.beginRoot(root, ui.windowContext(win));
+    ui.setStretch(ui_node(root), UiVec2{ 1, 1 });
+    const float* screen = (const float*)((uint8_t*)ui_node(root) + 0x114);
+    if (screen[2] > 0 && screen[3] > 0) ui.fillRect(screen, 0x3f80000080000000ull);   // black at half alpha
+    ui.beginBox(panel, 0);
+    void* n = ui_node(panel);
+    const float pad[4] = { 90, 60, 90, 60 };
+    ui.setPadding(n, pad);
+    UiVec2 gap{ 0, 30 };
+    ui.setSpacing(n, &gap, 0);
+    uint16_t centre = 0x202, column = 0x102;
+    ui.setSelfAlign(n, &centre);
+    ui.setLayout(n, &column);
+    ui.setWidth(n, 900);
+    *(uint32_t*)fb = 8;                                   // the game's popup frame
+    *(float*)(fb + 4) = 1.0f;
+    ui.fancyBox(panel, fb);
+    ui_text(T(S_KEYS_ASK_TITLE), STYLE_TITLE);
+    ui_text(T(S_KEYS_ASK_TEXT), STYLE_BODY);
+    ui.beginBox(btns, 0);
+    UiVec2 bgap{ 24, 0 };
+    ui.setSpacingX(ui_node(btns), &bgap, 0);
+    if (ui_button(T(S_KEYS_ASK_KEEP))) {
+        keys_snapshot(); g_keysAsk = 0; g_menuReq = 2; LOG(.str("menu: key changes kept"));
+    } else if (ui_button(T(S_KEYS_ASK_DISCARD))) {
+        keys_set(g_keysOpened, "changes discarded"); g_keysAsk = 0; g_menuReq = 2;
+    } else if (ui_button(T(S_KEYS_ASK_BACK))) {
+        g_keysAsk = 0; LOG(.str("menu: back to the keys"));
+    }
+    ui.endBox(btns);
+    ui.endBox(panel);
+    ui.endBox(root);
+    ui.endWindow(win);
+}
+
 // Bottom-right key hints like the game's menus. A hint shows the key of a UiActionId
 // (1 = Back, the Esc key). A hint is 0x50 bytes (0x48 before the 2026-12-01 update): custom
 // label flag @+0x38 (@+0x1b before), label TextString @+0x20.
@@ -5455,7 +5575,7 @@ static void draw_hint_bar() {
         h[0x38] = 1;
         *(UiTextString*)(h + 0x20) = ui_str(label);
     };
-    add(UI_ACTION_BACK, T(g_bindWaiting >= 0 ? S_MENU_CANCEL : S_MENU_CLOSE));
+    add(UI_ACTION_BACK, T(g_keysAsk ? S_KEYS_ASK_BACK : g_bindWaiting >= 0 ? S_MENU_CANCEL : S_MENU_CLOSE));
     struct { void* p; uint64_t n; } list{ hints, (uint64_t)n };
     const float pad[4] = { 40, 40, 40, 40 };               // clear of the screen corner, as the system menu
     ui.drawHints(&list, 0x303, pad, 0, 0);
@@ -5553,6 +5673,7 @@ static void draw_mod_menu() {
     draw_hint_bar();
     ui.endBox(root);
     ui.endWindow(win);
+    if (g_keysAsk) draw_keys_ask();
 }
 
 // ---- exact mode window (screen 52 while g_exactOpen)
@@ -6384,7 +6505,8 @@ static void install_menu() {
         { (void**)&ui.makeHint, "UiMakeHint", SIG_UI_MAKE_HINT },      { (void**)&ui.drawHints, "UiDrawHints", SIG_UI_DRAW_HINTS },
     };
     bool all = g_beginWindow != nullptr;
-    for (auto& f : need) all &= (*f.fn = find_unique(f.name, f.sig)) != nullptr;
+    // another mod may have hooked one of them (Transmog Station: UiBeginText); a call goes through its hook
+    for (auto& f : need) all &= (*f.fn = find_hookable(f.name, f.sig, 5)) != nullptr;
     if (uint8_t* oc = find_unique("UiSettingOptionCall", SIG_UI_SETTING_OPTION_CALL))
         ui.settingOption = (bool (*)(void*, uint8_t*))(oc + 12 + *(int32_t*)(oc + 8));
     all &= ui.settingOption != nullptr;
@@ -6662,13 +6784,21 @@ static DWORD WINAPI input_thread(void*) {
             }
             if (down && !prevMenu) {
                 if (!g_menuOpen) lang_update();          // the game's language may have changed since
-                g_menuReq = g_menuOpen ? 2 : 1; LOG(.str("key: menu"));
+                LOG(.str("key: menu"));
+                if (g_menuOpen && g_keysAsk) {}          // the pop-up is up: its buttons, or Esc
+                else if (!keys_ask()) g_menuReq = g_menuOpen ? 2 : 1;
             }
             prevMenu = down;
             // the edge counts whatever screen is up: Esc that closed the game's material
             // catalog is still down when the exact window comes back
             bool escKey = focus && (GetAsyncKeyState(VK_ESCAPE) & 0x8000);
-            if (escKey && !prevEsc && g_menuOpen) { g_menuReq = 2; g_escCloseTick = GetTickCount(); LOG(.str("key: esc in menu")); }
+            if (escKey && !prevEsc && g_menuOpen) {
+                LOG(.str("key: esc in menu"));
+                // with changed keys the menu stays and the pop-up asks; Esc in the pop-up goes back to
+                // the keys (the UI thread does both, see keys_esc)
+                if (g_keysAsk || keys_pending()) g_keysEscTick = GetTickCount() | 1;
+                else { g_menuReq = 2; g_escCloseTick = GetTickCount(); }
+            }
             prevEsc = escKey;
             if (g_menuOpen && g_exactOpen) {     // the exact window: mouse only, Enter builds (Esc cancels above)
                 static bool prevEnter = true;
@@ -6681,8 +6811,8 @@ static DWORD WINAPI input_thread(void*) {
             if (g_menuOpen) {                    // tool keys sleep while the menu is up; Q / E switch pages
                 static bool prevQ = true, prevE = true;
                 bool q = focus && (GetAsyncKeyState('Q') & 0x8000), e = focus && (GetAsyncKeyState('E') & 0x8000);
-                if (q && !prevQ) g_menuPage = (g_menuPage + kMenuPages - 1) % kMenuPages;
-                if (e && !prevE) g_menuPage = (g_menuPage + 1) % kMenuPages;
+                if (q && !prevQ && !g_keysAsk) g_menuPage = (g_menuPage + kMenuPages - 1) % kMenuPages;
+                if (e && !prevE && !g_keysAsk) g_menuPage = (g_menuPage + 1) % kMenuPages;
                 prevQ = q; prevE = e;
                 for (bool& p : prev) p = true;
                 continue;

@@ -1826,3 +1826,17 @@ Layout changes the mod now follows:
 
 Released from 0.35.2-dev1 (tested good in game and on the dedicated server by Aleksander:
 building tools, objects and placing items from the hotbar). No code changes since dev1.
+
+### Transmog Station 1.1.3 (0.35.3-dev1, 2026-12-03)
+Found by James of Frostdev (Kiln) on Steam client 27063612; checked here on the 2026-12-01
+client (UiBeginText 0xb23c90, piece check call 0x2dc4f1), the 1.0.1.2 client (0xb1da10,
+0x2d95d2) and both servers (piece check 0xc7071 / 0xc5572; no UI code on the server).
+- UiBeginText: a 5-byte jmp at the function start. The menu's UI functions are now looked
+  up with find_hookable(…, 5): with the first 5 bytes as wildcards the pattern is still
+  unique, the hit starts with E9, and the mod calls through Transmog Station's hook.
+- PieceCheckCall: a jump over the 10 bytes right after the call (+0xF: mov ebx,eax;
+  test eax,eax; jne rel32). Those 10 bytes are wildcards in SIG_PIECE_CHECK_CALL now; still
+  unique on every exe above, and the call (+0xA) and the frame offset (+0x1C) lie outside
+  them. The unit test writes both patches into the real .text and checks the lookups.
+- Kiln 0.2.0-dev.32.12 no longer patches PlaceProp's first bytes, so PropPlaceCall matches
+  again with Kiln.

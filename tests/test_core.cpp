@@ -125,6 +125,29 @@ static void binary_checks(const char* exe) {
         CHECK(n == 1 && hits[0] == &t[disp] && s53[0] == 0xE8 && s53[5] == 0xEB && s53[6] == 0x05 && s53 + 7 == want,
               "hooked dispatch: unique, screen 53 call + 7 = screen 52 call");
     }
+    {   // Transmog Station 1.1.3: a 5-byte jmp over UiBeginText's start, and a jump over the 10 bytes
+        // after the piece check call (+0xF); found by James of Frostdev (Kiln)
+        std::vector<uint8_t> t(&img[textVa], &img[textVa] + textSz);
+        const uint32_t bt = 0xb23c90 - textVa, pc = 0x2dc4f1 - textVa;
+        const uint8_t j5[5] = {0xE9, 0x11, 0x22, 0x33, 0x44};
+        const uint8_t j10[10] = {0xE9, 0x55, 0x66, 0x77, 0x08, 0x90, 0x90, 0x90, 0x90, 0x90};
+        memcpy(&t[bt], j5, 5);
+        memcpy(&t[pc + 0xF], j10, 10);
+        const uint8_t* hits[8];
+        CHECK(core::scan(t.data(), textSz, sigs["SIG_UI_BEGIN_TEXT"].c_str(), hits, 8) == 0, "transmog: UiBeginText full signature gone");
+        std::string w;                                      // the first 5 bytes as wildcards, as find_hookable retries
+        { int tok = 0; for (size_t i = 0; i < sigs["SIG_UI_BEGIN_TEXT"].size(); ) {
+              size_t e = sigs["SIG_UI_BEGIN_TEXT"].find(' ', i); if (e == std::string::npos) e = sigs["SIG_UI_BEGIN_TEXT"].size();
+              if (!w.empty()) w += ' ';
+              w += tok++ < 5 ? std::string("??") : sigs["SIG_UI_BEGIN_TEXT"].substr(i, e - i);
+              i = e + 1; } }
+        int n = core::scan(t.data(), textSz, w.c_str(), hits, 8);
+        CHECK(n == 1 && hits[0] == &t[bt] && hits[0][0] == 0xE9, "transmog: UiBeginText found hooked (one jump hit)");
+        n = core::scan(t.data(), textSz, sigs["SIG_PIECE_CHECK_CALL"].c_str(), hits, 8);
+        CHECK(n == 1 && hits[0] == &t[pc] && hits[0][0xA] == 0xE8 && *(int32_t*)(hits[0] + 0x1c) == 0x1c8 &&
+              (uint32_t)(hits[0] + 0xF + *(int32_t*)(hits[0] + 0xB) - t.data()) + textVa == 0x9ca430,
+              "transmog: piece check call still unique, call (+0xA) and frame offset (+0x1C) intact");
+    }
     {   // magic chests: the two StockCount calls of the missing-materials check, found by scan
         const uint8_t* hits[4];
         if (core::scan(&img[textVa], textSz, sigs["SIG_STOCK_COUNT"].c_str(), hits, 4) == 1) {

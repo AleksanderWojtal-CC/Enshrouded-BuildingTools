@@ -3,6 +3,18 @@
 Each `## x.y.z` section is used as the release notes on GitHub and as the file
 changelog on Nexus Mods, so keep it short and written for players.
 
+## 0.35.3-dev1
+
+- Works next to Transmog Station: it hooks two places the mod looked for byte by byte, so
+  the menu, the tools wheel, the exact window and "building pieces as blocks" stayed off with
+  it. The mod now finds both with Transmog Station on. Thanks to James/Frostdev (Kiln) for
+  tracking it down.
+- Tools wheel: a bigger dead zone in the middle can be set (Options tab, "Tools wheel: centre
+  dead zone", 10% to 90%, or `[Interface] WheelDeadZone`), so the mouse has to move further
+  before an option lights up. Helps with shaky hands; the default stays as before (25%).
+- Keys tab: "Reset all keys to default" button. Closing the menu (Esc or the menu key) after
+  changing keys asks first: Keep, Discard changes (back to the keys you had) or Back.
+
 ## 0.35.2
 
 - Works with the Enshrouded update of 1 December 2026. The update moved much of the game

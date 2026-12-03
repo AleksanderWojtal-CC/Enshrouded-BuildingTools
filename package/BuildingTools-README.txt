@@ -295,12 +295,19 @@ Tools wheel (hold Caps Lock)
   Replace is on; area fill, area corners and clear corners in Area mode.
   Tools switched off in the Options tab are not shown.
   RadialMenu= in the ini (or the Keys tab) changes the key; 0 turns it off.
+  Dead zone: the mouse has to move this far (part of the wheel's reach)
+  before an option lights up. Options tab, "Tools wheel: centre dead zone",
+  10% to 90% (default 25%), or WheelDeadZone= under [Interface] in the ini.
+  Make it bigger if the wheel reacts to the smallest mouse move.
 
 Menu (Home)
   A full-screen menu like the game's own, also while holding the hammer. Switch
   tabs with Q / E or a click; Esc or Home closes it.
   Keys tab: click a key, then press the new one. Shift, Ctrl and Alt
   combinations work (Shift+K). Esc cancels, Delete clears. Saved at once.
+  "Reset all keys to default" sets every key back to the mod's defaults.
+  Closing the menu (Esc or Home) after changing keys asks first: Keep,
+  Discard changes (the keys you had when the menu opened) or Back.
   The middle mouse button and Mouse 4 / 5 can be bound too.
   Quick keys (section of the Keys tab, scroll down): Replace while held (Replace is on while you hold the key and
   back as it was when you let go), and keys that set one option directly
@@ -435,6 +442,10 @@ With other mods that ship a dinput8.dll (Creative Mode, XHL mods)
   by the XHL dinput8.dll as before; Building Tools runs next to them.
   Creative Mode 3.2 needs Building Tools 0.35.1 or later (older versions show
   "menu: not available" with it).
+
+With Transmog Station
+  Use 0.35.3 or later: with older versions the menu, the tools wheel and the
+  exact window stay off next to it (it hooks code the mod looks for).
 
 With GreeneyeDS mods (Find, The Worst Map Mod, Quick Deposit, Continue)
   Nothing to set up: they load through their own dbgcore.dll, next to

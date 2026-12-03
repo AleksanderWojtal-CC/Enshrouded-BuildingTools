@@ -132,10 +132,12 @@ on dedicated servers).
 A blurred wheel in the middle of the screen, drawn with the game's own wheel: point the
 mouse at an option and let go (or click to change several). It shows only what applies
 right now: Replace style while Replace is on, area fill, corners and clear corners in Area mode.
+The dead zone in the middle can be made bigger for shaky hands (Options tab).
 
 [b]Menu in the game's own UI[/b] (Home)
 A full-screen menu that looks like the game's: Keys tab (click a key, press the new one,
-Shift/Ctrl/Alt combinations and mouse side buttons work), Quick keys section on the scrolling Keys tab (keys that set one
+Shift/Ctrl/Alt combinations and mouse side buttons work; "Reset all keys to default"; closing
+the menu after changing keys asks to keep or discard them), Quick keys section on the scrolling Keys tab (keys that set one
 option directly) and Options tab, where you switch whole tools on or off (Replace, Area mode,
 Area shapes, Free placement, Object lines, Blueprints, Creative building, Magic chests of all bases): a tool that is off
 gives its keys back to the game and leaves the hints and the wheel. While you build, the
@@ -205,6 +207,10 @@ CreativeMode=CreativeModeLoader.dll
 BuildingTools=BuildingTools.dll[/code]
 Works next to XHL mods such as XHL Vein Mining (0.20.2 and later). Use 0.35.1 or later with
 Creative Mode 3.2 (older versions show "menu: not available" with it).
+
+[b]With Transmog Station[/b]
+Use 0.35.3 or later (older versions keep the menu, the tools wheel and the exact window off
+next to it). Thanks to James/Frostdev (Kiln) for finding the cause.
 
 [b]With GreeneyeDS mods[/b] (Find, The Worst Map Mod, Quick Deposit, Continue)
 Nothing to set up: they load through their own dbgcore.dll. Use 0.31.2 or later with Find

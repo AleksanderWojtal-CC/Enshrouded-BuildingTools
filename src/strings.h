@@ -135,6 +135,12 @@
     X(S_MENU_KEYS_HELP, "menu.keys_help", "Click a key to change it. Saved to BuildingTools.ini.") \
     X(S_MENU_KEYS_WAITING, "menu.keys_waiting", "Press the new key, also with Shift, Ctrl or Alt. Esc cancels, Delete clears it.") \
     X(S_MENU_TRANSLATION_NOTE, "menu.translation_note", "") \
+    X(S_MENU_RESET_KEYS, "menu.reset_keys", "Reset all keys to default") \
+    X(S_KEYS_ASK_TITLE, "menu.keys_ask_title", "Keep the changed keys?") \
+    X(S_KEYS_ASK_TEXT, "menu.keys_ask_text", "You changed keys in this menu. Keep the new keys, or go back to the keys you had?") \
+    X(S_KEYS_ASK_KEEP, "menu.keys_ask_keep", "Keep") \
+    X(S_KEYS_ASK_DISCARD, "menu.keys_ask_discard", "Discard changes") \
+    X(S_KEYS_ASK_BACK, "menu.keys_ask_back", "Back") \
     X(S_ACT_MENU, "menu.key_menu", "Building Tools menu") \
     X(S_ACT_RADIAL, "menu.key_radial", "Tools wheel (hold)") \
     X(S_ACT_AREA, "menu.key_area", "Area mode on / off") \
@@ -223,6 +229,7 @@
     X(S_OPT_TOOL_AREA, "option.tool_area", "Area mode") \
     X(S_OPT_TOOL_SHAPES, "option.tool_shapes", "Area shapes (roofs, round, diagonal)") \
     X(S_OPT_GLOBAL_CHESTS, "option.global_chests", "Magic chests of all bases") \
+    X(S_OPT_WHEEL_DEAD, "option.wheel_dead", "Tools wheel: centre dead zone") \
     X(S_OPT_LANGUAGE, "option.language", "Language") \
     X(S_OPT_LANGUAGE_GAME, "option.language_game", "Same as the game") \
     /* exact mode window */ \
