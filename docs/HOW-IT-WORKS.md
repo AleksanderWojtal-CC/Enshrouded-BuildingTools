@@ -428,6 +428,29 @@ hooks are skipped. The server never sees a player's keys, so the client sends th
   (`g_queryShape`). The aimed cell comes from the ray hit (`query_cursor`); a hit on two grid
   lines (near a block's edge) steps across the face the cursor's normal points out of.
 
+## Hosted games
+
+A game you host runs every player's building in its own server world, so before 0.35.4 the
+host's settings (Replace, Area, fill, the host's aim) were applied to the friends' clicks too;
+with Replace on, a friend's click found no aim and placed nothing. Now the server-world hooks
+first ask whose click it is (`foreign_input`):
+
+- Only PlayerInputs the server world's cursor read used lately are judged (`srv_input_note`).
+- The host's own PlayerInput carries the camera this game's input encoder sent:
+  `input_encode_hook` notes the last 128 cameras (`sent_cam_note`, before and after the
+  settings bits). A camera that matches one, or lies within 2 m of this game's camera
+  (`latest_cam`), is the host's. When the encoder sent nothing lately the click is the host's
+  too, so anything unsure behaves as before.
+- Another player's click runs under `NetScope` as on a dedicated server (their settings from
+  their camera bits, their own corners, their aim at +0x338). `HostState` keeps the host's
+  settings and corners aside and puts them back afterwards; a toggle the host changed during
+  the click stays. `g_foreignTid` marks the thread meanwhile: messages and sounds are skipped,
+  the exact window and this game's camera and ray are not used. The pending commit
+  (`Pending.foreign`, `RemovePending.foreign`) stays quiet as well.
+- The dismantle's piece check (`bt_piece_check`) leaves another player's piece removal to
+  the game: their PlayerInput is at the dismantle context's +0x58 (rbp+0x50+0x58 in the
+  2026-12-01 client).
+
 ## Off switch
 
 `ToggleMod` (F5) sets the mod back to vanilla: Prefab mode, Replace, free placement and

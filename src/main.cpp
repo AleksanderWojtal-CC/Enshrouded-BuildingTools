@@ -21,7 +21,7 @@ using core::Aabb;
 using core::I3;
 
 #define MOD_NAME    "Building Tools"
-#define MOD_VERSION "0.35.3"
+#define MOD_VERSION "0.35.4-dev1"
 
 // -------------------------------------------------------------- freestanding
 extern "C" {
@@ -1116,7 +1116,17 @@ static volatile DWORD g_serverWorldTick = 0;   // last time this process's own s
 static volatile DWORD g_flashUntil = 0;  // overlay transient message
 static char g_flash[512];
 
+// Hosted game: the thread running another player's click (their own settings, see NetScope).
+// The messages and sounds of that click are not for the host's screen.
+static volatile DWORD g_foreignTid = 0;
+static bool foreign_here() { const DWORD t = g_foreignTid; return t && t == GetCurrentThreadId(); }
+struct ForeignTid {
+    DWORD prev = 0; bool on;
+    explicit ForeignTid(bool q) : on(q) { if (on) { prev = g_foreignTid; g_foreignTid = GetCurrentThreadId(); } }
+    ~ForeignTid() { if (on) g_foreignTid = prev; }
+};
 static void flash(const char* msg) {
+    if (foreign_here()) return;
     copy_text(g_flash, msg, sizeof(g_flash));
     g_flashUntil = GetTickCount() + 2500;
 }
@@ -1141,11 +1151,11 @@ static const uint32_t kSndOffset[SND_COUNT] = {
 };
 // a game sound only (no Windows sound for these)
 static void game_sound(int k) {
-    if (g_cfg.sound != 1 || g_dedicated || !g_playUiSound || GetTickCount() - g_hudTick > 2000) return;
+    if (g_cfg.sound != 1 || g_dedicated || foreign_here() || !g_playUiSound || GetTickCount() - g_hudTick > 2000) return;
     g_sndTick[k] = GetTickCount(); InterlockedExchange(&g_sndQueue[k], 1);
 }
 static void beep(UINT type) {
-    if (!g_cfg.sound || g_dedicated) return;
+    if (!g_cfg.sound || g_dedicated || foreign_here()) return;
     int k = type == MB_ICONHAND ? SND_FAIL : type == MB_ICONASTERISK ? SND_DONE : type == MB_ICONQUESTION ? SND_TOGGLE : SND_CORNER;
     if (g_cfg.sound == 1 && g_playUiSound && GetTickCount() - g_hudTick < 2000) { g_sndTick[k] = GetTickCount(); InterlockedExchange(&g_sndQueue[k], 1); return; }
     MessageBeep(type);
@@ -1837,9 +1847,13 @@ static void piece_target_restore() {
     uint8_t* f = (uint8_t*)InterlockedExchangePointer((void* volatile*)&g_pieceFlag, nullptr);
     if (f && *f == 0) *f = 1;
 }
+static bool foreign_input(uint8_t* input);   // hosted game: another player's PlayerInput
 extern "C" uint64_t bt_piece_check(void* a, void* b, uint64_t c, void* d, uint8_t* frame, void* item) {
     uint64_t r = g_pieceCheckOrig(a, b, c, d);
     if ((uint32_t)r || g_modOff) return r;
+    // hosted game: another player's dismantle (its context at rbp+0x50, PlayerInput at +0x58) keeps
+    // the game's piece removal (their removal runs under their own settings in remove_hook)
+    if (!g_dedicated && frame && readable(frame + 0x50 + 0x58, 8) && foreign_input(*(uint8_t**)(frame + 0x50 + 0x58))) return r;
     const bool connected = g_mode == MODE_PREFAB && g_replace && g_replaceStyle == STYLE_CONNECTED;
     if (g_mode != MODE_AREA && g_mode != MODE_BLUEPRINT && !connected) return r;
     // a piece in the hammer, or a big shape with the fill bucket: the game's own removal
@@ -2436,7 +2450,7 @@ static void log_xf(const char* what, const CursorXf* x) {
 static const int kMaxPending = 20000;
 static int64_t g_pendPos[kMaxPending][3];
 struct Pending { void* ctx; DWORD tid; DWORD tick; int n; bool replace; LONG style; float rot[4]; uint32_t shape; CostList* list;
-                 bool bp; uint8_t* pdata; };   // bp: a blueprint, each shape with its own material (g_pendMat)
+                 bool bp; uint8_t* pdata; bool foreign; };   // foreign: another player's click (hosted game)   // bp: a blueprint, each shape with its own material (g_pendMat)
 static uint32_t g_pendCost[kMaxPending + 1];     // cost list count before shape i (n = end)
 static uint8_t g_pendMat[kMaxPending];           // blueprint build: the material (blueprint table index) of each queued shape
 static uint16_t g_pendObj[kMaxPending];          // blueprint build: 1 + the object (blueprint table) a queued entry places, 0 = a shape
@@ -2536,6 +2550,7 @@ static Pending g_pend;
 static void pend_begin(void* ctx, const CursorXf& tmpl, bool replace, uint32_t shape) {
     g_pend.ctx = ctx; g_pend.tid = GetCurrentThreadId(); g_pend.tick = GetTickCount();
     g_pend.n = 0; g_pend.replace = replace; g_pend.shape = shape; g_pend.bp = false; g_pend.pdata = nullptr;
+    g_pend.foreign = foreign_here();
     g_pend.style = g_replaceStyle == STYLE_CONNECTED ? STYLE_OVERLAP : g_replaceStyle;   // cave mode
     memset(g_allow, 0, sizeof(g_allow));
     if (g_caveAllow) memset(g_caveAllow, 0, 256);
@@ -2702,6 +2717,7 @@ static uint8_t place_commit_hook(void* ctx, Commit* c, uint32_t shape) {
     if (!mine) return g_placeCommitOrig(ctx, c, shape);
     Pending pd = g_pend;
     g_pend.n = 0;
+    ForeignTid ft(pd.foreign);
     uint8_t any = 0;
     int placed = 0;
     uint32_t h0 = g_caveHits[0], h1 = g_caveHits[1];
@@ -3000,7 +3016,7 @@ static uint8_t g_exactFrom = 1;  // the screen the window came from (and goes ba
 static void exact_cancel(const char* why);
 static int g_exFAxis = 2, g_exFSign = 1, g_exRAxis = 0, g_exRSign = 1;   // the facing at the click
 // The sizes for this click (core::exact_corners) from the clicked shape and the entered values.
-static bool exact_on() { return (g_cfg.exact || g_bpWin) && !g_dedicated; }   // a server builds what the player's game sends
+static bool exact_on() { return (g_cfg.exact || g_bpWin) && !g_dedicated && !foreign_here(); }   // a server builds what the player's game sends
 static bool exact_hold() { return g_exactArmed && exact_on(); }
 static void exact_corners_now(I3 out[2]) {
     core::exact_corners(g_scPos[0], g_cfg.exactRef, g_cfg.exactW, g_cfg.exactD, g_cfg.exactH,
@@ -3062,6 +3078,59 @@ static volatile LONG g_frameCCNext = 0;
 static uint8_t* live_cc() { uint8_t* c = g_clientCC; return c ? c : g_frameCC[(g_frameCCNext - 1) & 3]; }
 
 static uint8_t* volatile g_netInput = nullptr;     // dedicated server: PlayerInput of the player whose click runs
+
+// ---- hosted game: whose click is it?
+// A game you host runs every player's building in its server world, so a click there can be
+// another player's. The host's own PlayerInput there carries the camera this game's input
+// encoder sent (input_encode_hook notes the last ones, before and after the settings went
+// into its low bits); a friend's camera is somewhere else. The PlayerInputs the server
+// world's cursor read used lately are noted too: only those are judged at all.
+struct SentCam { int64_t cam[3]; DWORD tick; };
+static SentCam g_sentCam[128];
+static volatile LONG g_sentCamN = 0;
+static void sent_cam_note(const int64_t* cam) {
+    SentCam& e = g_sentCam[(InterlockedIncrement(&g_sentCamN) - 1) & 127];
+    e.tick = 0; memcpy(e.cam, cam, 24); e.tick = GetTickCount();
+}
+static uint8_t* volatile g_srvInput[8] = {};
+static volatile DWORD g_srvInputTick[8] = {};
+static void srv_input_note(uint8_t* input) {
+    const DWORD now = GetTickCount();
+    int old = 0;
+    for (int k = 0; k < 8; k++) {
+        if (g_srvInput[k] == input) { g_srvInputTick[k] = now; return; }
+        if (g_srvInputTick[k] < g_srvInputTick[old]) old = k;
+    }
+    g_srvInput[old] = input; g_srvInputTick[old] = now;
+}
+static bool latest_cam(int64_t* cam);
+// true only when sure: a PlayerInput of this game's server world whose camera is not the one
+// this game sent and not near this game's camera. Anything unsure is the host's own (as before).
+static bool foreign_input(uint8_t* input) {
+    if (g_dedicated || !input) return false;
+    const DWORD now = GetTickCount();
+    bool known = false;
+    for (int k = 0; k < 8; k++) if (g_srvInput[k] == input && now - g_srvInputTick[k] < 5000) known = true;
+    if (!known || !readable(input + 0x28, 0x18)) return false;
+    int64_t cam[3]; memcpy(cam, input + 0x28, 24);
+    bool sending = false;
+    for (int k = 0; k < 128; k++) {
+        const SentCam& e = g_sentCam[k];
+        if (!e.tick || now - e.tick > 3000) continue;
+        sending = true;
+        if (!memcmp(e.cam, cam, 24)) return false;
+    }
+    if (!sending) return false;                        // this game sent no input lately: cannot tell
+    int64_t lc[3];
+    if (latest_cam(lc)) {
+        const int64_t lim = (int64_t)2 << 32;          // 2 m
+        bool close = true;
+        for (int a = 0; a < 3; a++) { const int64_t d = lc[a] - cam[a]; if (d < -lim || d > lim) close = false; }
+        if (close) return false;
+    }
+    return true;
+}
+
 static int aim_candidates(uint8_t* out[5]) {
     int n = 0;
     auto add = [&](uint8_t* c) {
@@ -3071,7 +3140,7 @@ static int aim_candidates(uint8_t* out[5]) {
     };
     // The dedicated server has no client world: the player's own input holds the place
     // cursor (+0x300) and, sent by the player's Building Tools every frame, the aim (+0x338).
-    if (g_dedicated) { add(g_netInput); return n; }
+    if (g_dedicated || foreign_here()) { add(g_netInput); return n; }   // also another player's click in a hosted game
     add(g_clientCC);
     for (int k = 0; k < 4; k++) add(g_frameCC[k]);
     return n;
@@ -3180,7 +3249,7 @@ static bool aim_lookup(const CursorXf* place, void* state, CursorXf* out, const 
     // stay); the server's place cursor is right. Derive the aim from this frame's ray hit.
     {
         int64_t qp[3], qa[3], st[3];
-        if (query_cursor(qp, qa, st)) {
+        if (!foreign_here() && query_cursor(qp, qa, st)) {     // this game's own ray: not another player's
             if (!small_item(state)) { *out = *place; *how = "server cursor (big shape)"; return true; }
             // the server's place cursor is a corner of the place cell
             bool same = true; const int64_t q = (int64_t)1 << 30;
@@ -3239,6 +3308,7 @@ extern "C" uint8_t* bt_cursor_get(uint8_t* out, uint8_t* player, uint8_t* cc, ui
     if (*(void**)(frame + 0x50)) {                       // server world
         g_serverWorldTick = GetTickCount();
         if (g_dedicated) net_watch(cc);
+        else srv_input_note(cc);
         return r;
     }
     g_liveItem = g_cursorItemOk ? item : nullptr;
@@ -3317,13 +3387,47 @@ static void net_watch(uint8_t* input) {
 // fills that field only after PlaceShape, so a place click finds PlayerInput in the
 // caller's frame instead (rbp-0x58, the cursor component it read the transform from).
 // A player without the mod (or with it off) builds vanilla.
+// In a game you host the same is done for another player's click (foreign_input): the host's
+// own settings and corners are kept aside and put back afterwards (a setting the host changed
+// meanwhile, from the keys or the wheel, stays as the host set it).
+struct HostState {
+    LONG mode, replace, cancel, style, fill, roofShape, roofRot, overhang, roundShape, roundRot, roundHollow, roundLying,
+         diagRot, diagLying, thick, sc, corners, scOp, scCursorOff;
+    int cfgCorners;
+    I3 scPos[3]; float scStep[3]; int64_t scOff[3]; float scRot[4]; bool scRotOk;
+    void get() {
+        mode = g_mode; replace = g_replace; cancel = g_cancelReq; style = g_replaceStyle; fill = g_fill;
+        roofShape = g_roofShape; roofRot = g_roofRot; overhang = g_overhang; roundShape = g_roundShape; roundRot = g_roundRot;
+        roundHollow = g_roundHollow; roundLying = g_roundLying; diagRot = g_diagRot; diagLying = g_diagLying; thick = g_thick;
+        sc = g_sc; corners = g_corners; scOp = g_scOp; scCursorOff = g_scCursorOff; cfgCorners = g_cfg.corners;
+        memcpy(scPos, g_scPos, sizeof(scPos)); memcpy(scStep, g_scStep, sizeof(scStep)); memcpy(scOff, g_scOff, sizeof(scOff));
+        memcpy(scRot, g_scRot, sizeof(scRot)); scRotOk = g_scRotOk;
+    }
+};
 struct NetScope {
     NetPlayer* p = nullptr;
+    bool hosted = false;               // another player's click in a game this process hosts
+    HostState host, set;               // the host's state, and what this scope put in
     static uint8_t* ctx_input(void* ctx) {
         return ctx && readable((uint8_t*)ctx + 0x58, 8) ? *(uint8_t**)((uint8_t*)ctx + 0x58) : nullptr;
     }
-    explicit NetScope(uint8_t* input) {
+    explicit NetScope(uint8_t* input, bool foreign = false) {
         EnterCriticalSection(&g_stateLock);
+        hosted = foreign && !g_dedicated;
+        if (hosted) { host.get(); g_foreignTid = GetCurrentThreadId(); }
+        load(input);
+        if (hosted) {
+            set.get();
+            static LONG logged = 0;
+            if (InterlockedIncrement(&logged) <= 20) {
+                uint32_t s = 0;
+                if (net_state_of(input, &s)) net_log_state("click from another player in this hosted game,", input, s);
+                else LOG(.str("click from another player in this hosted game (").x((uint64_t)(uintptr_t)input)
+                         .str("): no Building Tools settings from their game, vanilla building"));
+            }
+        }
+    }
+    void load(uint8_t* input) {
         uint32_t s = 0;
         g_netInput = input;
         g_mode = MODE_PREFAB; g_replace = 0; g_cancelReq = 0;
@@ -3349,7 +3453,25 @@ struct NetScope {
     ~NetScope() {
         if (p) { p->sc = g_sc; p->scOp = g_scOp; memcpy(p->scPos, g_scPos, sizeof(g_scPos)); }
         g_netCur = nullptr; g_netInput = nullptr;
+        if (hosted) restore();
         LeaveCriticalSection(&g_stateLock);
+    }
+    // the host's state back; a toggle the host changed during the click (input thread) is kept
+    void restore() {
+        auto keep = [](volatile LONG& g, LONG was, LONG put) { if (g == put) g = was; };
+        keep(g_mode, host.mode, set.mode); keep(g_replace, host.replace, set.replace);
+        keep(g_replaceStyle, host.style, set.style); keep(g_fill, host.fill, set.fill);
+        keep(g_roofShape, host.roofShape, set.roofShape); keep(g_roofRot, host.roofRot, set.roofRot);
+        keep(g_overhang, host.overhang, set.overhang); keep(g_roundShape, host.roundShape, set.roundShape);
+        keep(g_roundRot, host.roundRot, set.roundRot); keep(g_roundHollow, host.roundHollow, set.roundHollow);
+        keep(g_roundLying, host.roundLying, set.roundLying); keep(g_diagRot, host.diagRot, set.diagRot);
+        keep(g_diagLying, host.diagLying, set.diagLying); keep(g_thick, host.thick, set.thick);
+        if (g_cfg.corners == set.cfgCorners) g_cfg.corners = host.cfgCorners;
+        if (host.cancel) g_cancelReq = 1;               // a cancel the host asked for before the click (one asked meanwhile is still set)
+        g_sc = host.sc; g_corners = host.corners; g_scOp = host.scOp; g_scCursorOff = host.scCursorOff;
+        memcpy(g_scPos, host.scPos, sizeof(g_scPos)); memcpy(g_scStep, host.scStep, sizeof(g_scStep));
+        memcpy(g_scOff, host.scOff, sizeof(g_scOff)); memcpy(g_scRot, host.scRot, sizeof(g_scRot)); g_scRotOk = host.scRotOk;
+        g_foreignTid = 0;
     }
 };
 // Area click on the dedicated server (under NetScope): stays in step with the corners
@@ -3357,7 +3479,7 @@ struct NetScope {
 // already handled, which does nothing.
 static bool net_area_click(LONG op) {
     NetPlayer* p = g_netCur;
-    if (!g_dedicated || !p) return true;
+    if (!p) return true;                       // single player, or the host's own click
     if (g_scOp != op) { reset_corners(); g_scOp = op; }
     const uint32_t s = g_netCurState;
     const int seq = (int)core::net_field(s, core::NET_SEQ_SHIFT, 3), count = (int)core::net_field(s, core::NET_COUNT_SHIFT, 2);
@@ -3377,7 +3499,7 @@ static bool net_area_click(LONG op) {
 // dry run becomes a corner click (and the commit is suppressed) or, on the third
 // corner, dry runs for every shape of the area plus one RemoveCommit per shape.
 static CommitFn g_removeCommitOrig = nullptr;     // trampoline
-struct RemovePending { void* ctx; DWORD tid, tick; int n; int64_t click[3]; bool suppress; CostList* list; int only; };
+struct RemovePending { void* ctx; DWORD tid, tick; int n; int64_t click[3]; bool suppress; CostList* list; int only; bool foreign; };
 static uint32_t g_rpendCost[kMaxPending + 1];
 static RemovePending g_rpend;
 static int64_t g_rpendPos[kMaxPending][3];
@@ -3472,7 +3594,7 @@ static uint8_t hammer_remove(CostList* list, void* ctx, void* state, Aabb* bx, I
         g_wrongHam = WrongHammer{ ctx, tid, GetTickCount(), {}, false, g_dryWrong };
         return r;
     }
-    if (hit || filter || g_modOff || g_dedicated) return r;     // a dedicated server has no camera of the player
+    if (hit || filter || g_modOff || g_dedicated || foreign_here()) return r;     // no camera of that player here
     int64_t cam[3];
     if (!latest_cam(cam)) return r;
     float step[3];
@@ -3526,7 +3648,7 @@ static uint8_t connected_remove(CostList* list, void* ctx, void* state, Aabb* bx
         double sz = (double)(bx->mx[a] - bx->mn[a]);
         step[a] = (int64_t)((double)(int64_t)(sz * 16.0 + 0.5) * (core::kFix / 16.0));
     }
-    g_rpend.ctx = ctx; g_rpend.tid = GetCurrentThreadId(); g_rpend.tick = GetTickCount(); g_rpend.n = 0;
+    g_rpend.ctx = ctx; g_rpend.tid = GetCurrentThreadId(); g_rpend.tick = GetTickCount(); g_rpend.n = 0; g_rpend.foreign = foreign_here();
     g_rpend.suppress = true; g_rpend.only = 0;
     if (!g_removeTableOk || step[0] <= 0 || step[1] <= 0 || step[2] <= 0) {
         flash(T(S_CDELETE_UNAVAILABLE)); beep(MB_ICONHAND); return 0;
@@ -3586,9 +3708,15 @@ static uint8_t connected_remove(CostList* list, void* ctx, void* state, Aabb* bx
 
 static uint8_t remove_hook_body(void* list, void* ctx, void* state, void* box, void* xfp, void* filter, uint8_t check);
 static uint8_t remove_hook(void* list, void* ctx, void* state, void* box, void* xfp, void* filter, uint8_t check) {
-    if (!g_dedicated || g_ownRemoveTid == GetCurrentThreadId() || !is_server_ctx(ctx))
+    if (g_ownRemoveTid == GetCurrentThreadId() || !is_server_ctx(ctx))
         return remove_hook_body(list, ctx, state, box, xfp, filter, check);
-    NetScope ns(NetScope::ctx_input(ctx));
+    uint8_t* input = NetScope::ctx_input(ctx);
+    if (!g_dedicated) {
+        if (!foreign_input(input)) return remove_hook_body(list, ctx, state, box, xfp, filter, check);
+        NetScope ns(input, true);            // hosted game: another player's click, with their settings
+        return remove_hook_body(list, ctx, state, box, xfp, filter, check);
+    }
+    NetScope ns(input);
     return remove_hook_body(list, ctx, state, box, xfp, filter, check);
 }
 static uint8_t remove_hook_body(void* list, void* ctx, void* state, void* box, void* xfp, void* filter, uint8_t check) {
@@ -3598,7 +3726,7 @@ static uint8_t remove_hook_body(void* list, void* ctx, void* state, void* box, v
     const bool connected = g_mode == MODE_PREFAB && g_replace && g_replaceStyle == STYLE_CONNECTED;
     if (g_mode == MODE_BLUEPRINT && bp_tool() && (g_exactOpen || g_exactArmed)) {
         // a right click to look around behind the blueprint window removes nothing
-        g_rpend.ctx = ctx; g_rpend.tid = GetCurrentThreadId(); g_rpend.tick = GetTickCount(); g_rpend.n = 0; g_rpend.only = 0;
+        g_rpend.ctx = ctx; g_rpend.tid = GetCurrentThreadId(); g_rpend.tick = GetTickCount(); g_rpend.n = 0; g_rpend.foreign = foreign_here(); g_rpend.only = 0;
         g_rpend.suppress = true;
         return 0;
     }
@@ -3629,8 +3757,8 @@ static uint8_t remove_hook_body(void* list, void* ctx, void* state, void* box, v
     EnterCriticalSection(&g_stateLock);
     if (InterlockedExchange(&g_cancelReq, 0)) reset_corners();
     if (g_scOp != OP_REMOVE) { reset_corners(); g_scOp = OP_REMOVE; }
-    g_rpend.ctx = ctx; g_rpend.tid = GetCurrentThreadId(); g_rpend.tick = GetTickCount(); g_rpend.n = 0; g_rpend.only = 0;
-    if (g_exactOpen || !net_area_click(OP_REMOVE)) {          // a right click to look around behind the exact window removes nothing
+    g_rpend.ctx = ctx; g_rpend.tid = GetCurrentThreadId(); g_rpend.tick = GetTickCount(); g_rpend.n = 0; g_rpend.foreign = foreign_here(); g_rpend.only = 0;
+    if ((g_exactOpen && !foreign_here()) || !net_area_click(OP_REMOVE)) {          // a right click to look around behind the exact window removes nothing
         g_rpend.suppress = true;
         LeaveCriticalSection(&g_stateLock);
         return 0;
@@ -3730,6 +3858,7 @@ static uint8_t remove_commit_hook(void* ctx, Commit* c, uint32_t shape) {
     }
     RemovePending rp = g_rpend;
     g_rpend.ctx = nullptr;
+    ForeignTid ft(rp.foreign);
     if (rp.suppress) { LOG(.str("  corner click: dismantle commit skipped")); return 0; }
     uint8_t any = 0; int done = 0, tried = 0;
     LARGE_INTEGER t0; QueryPerformanceCounter(&t0);
@@ -3762,12 +3891,18 @@ static uint8_t remove_commit_hook(void* ctx, Commit* c, uint32_t shape) {
 
 static uint8_t place_hook_body(CostList* list, void* ctx, void* state, void* pdata, CursorXf* xf);
 static uint8_t place_hook(CostList* list, void* ctx, void* state, void* pdata, CursorXf* xf) {
-    if (!g_dedicated) return place_hook_body(list, ctx, state, pdata, xf);
     // ctx+0x58 is still empty here (filled after PlaceShape returns)
     uint8_t* input = nullptr;
     if (g_cursorLayoutOk) {
         uint8_t** slot = (uint8_t**)((uint8_t*)xf - 0x118);
         if (readable(slot, 8)) input = *slot;
+    }
+    if (!g_dedicated) {
+        // hosted game: another player's click runs with their own settings (the client world's
+        // clicks and the host's own are never foreign: see foreign_input)
+        if (!foreign_input(input)) return place_hook_body(list, ctx, state, pdata, xf);
+        NetScope ns(input, true);
+        return place_hook_body(list, ctx, state, pdata, xf);
     }
     if (!input) input = NetScope::ctx_input(ctx);
     NetScope ns(input);
@@ -3860,7 +3995,7 @@ static uint8_t place_hook_body(CostList* list, void* ctx, void* state, void* pda
     }
 
     // ---- area mode (build / replace)
-    if (g_exactOpen) { LOG(.str("  exact window open: click ignored")); LeaveCriticalSection(&g_stateLock); return 0; }
+    if (g_exactOpen && !foreign_here()) { LOG(.str("  exact window open: click ignored")); LeaveCriticalSection(&g_stateLock); return 0; }
     if (!net_area_click(OP_BUILD)) { LeaveCriticalSection(&g_stateLock); return 0; }
     if (g_scOp != OP_BUILD) { reset_corners(); g_scOp = OP_BUILD; }
     LONG n = g_sc;
@@ -4106,7 +4241,9 @@ static uint64_t input_encode_hook(uint8_t* out, uint8_t* src, uint8_t* flags, ui
         EnterCriticalSection(&g_stateLock);
         const uint32_t st = net_client_state();
         LeaveCriticalSection(&g_stateLock);
+        if (!g_dedicated) sent_cam_note((const int64_t*)(src + 0x20));     // the camera as this game has it
         core::net_pack(st, (int64_t*)out);
+        if (!g_dedicated) sent_cam_note((const int64_t*)out);              // and as it goes out
     }
     prop_encode_end(src, &ps);
     if (exPatch) { *(CursorXf*)(src + 0x2f8) = exSaved[0]; *(CursorXf*)(src + 0x330) = exSaved[1]; }

@@ -3,6 +3,14 @@
 Each `## x.y.z` section is used as the release notes on GitHub and as the file
 changelog on Nexus Mods, so keep it short and written for players.
 
+## 0.35.4-dev1
+
+- Hosted games (you host via Steam, friends join): your Replace, Area and fill settings no
+  longer apply to your friends' building. With Replace on in the host's game, a friend could
+  not place blocks at all. Now each player builds with their own settings, as on a dedicated
+  server: a friend with Building Tools uses theirs, a friend without it builds as usual. The
+  host's messages and sounds are only for the host's own clicks.
+
 ## 0.35.3
 
 - Works next to Transmog Station: it hooks two places the mod looked for byte by byte, so

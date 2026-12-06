@@ -180,8 +180,12 @@ settings to the server with its input, so everyone builds with their own Area/Re
 settings, and players without the mod build as usual. The server's `BuildingTools.ini`
 sets creative building (what is paid), chests of all bases and the shape limits for
 everyone; set `CreativeBuilding` in each player's ini to the same value, as the material
-picker follows the player's own setting. In a game
-hosted by a player (not a dedicated server), per-player settings are not supported yet.
+picker follows the player's own setting.
+
+**Hosted games** (you host via Steam and friends join): the same works there. Your settings
+apply only to your own building; a friend with Building Tools builds with their own settings
+and a friend without it as usual. The host's `BuildingTools.ini` sets creative building,
+chests of all bases and the shape limits for everyone.
 
 **Shroudforge** ([bonsaibauer/shroudforge](https://github.com/bonsaibauer/shroudforge)):
 the mod loader installs its own `dinput8.dll`, so use the second download,

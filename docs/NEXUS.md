@@ -187,8 +187,8 @@ Server and players should run the same version of the mod.
 Built for the Enshrouded update of 1 December 2026 (client and dedicated server). 0.35.1 and older do not work with that update: please update to 0.35.2 or newer. After a game update the mod disables itself
 safely if the game code changed; check BuildingTools.log.
 Multiplayer: dedicated servers are supported (see Install). In a game hosted by a player
-(not a dedicated server) the mod runs in the host's game, and per-player settings are not
-supported yet.
+the host's game runs everyone's building, and each player builds with their own settings
+(friends without the mod build as usual).
 
 [b]With Shroudforge[/b]
 Shroudforge has its own dinput8.dll. Download "Building Tools for Shroudforge" from the Files
