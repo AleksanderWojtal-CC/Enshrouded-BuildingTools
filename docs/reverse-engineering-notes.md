@@ -1844,3 +1844,14 @@ client (UiBeginText 0xb23c90, piece check call 0x2dc4f1), the 1.0.1.2 client (0x
 ### 0.35.3 release (2026-12-03)
 
 Released from 0.35.3-dev1 (tested good in game by Aleksander). No code changes since dev1.
+
+## 2026-12-09 game update (client sha256 598f0973...)
+
+- Every signature still unique; the code at all hook sites is identical to the 2026-12-01
+  client apart from rip-relative and jump-table displacements (compared instruction by
+  instruction over 0x800 bytes from each hit). Functions shift by +0x200..+0x14a0.
+- A UI node field moved from +0xb80 to +0xc80 (small layout helpers after UiLayout); the mod
+  does not use it. settingOption params (+0xc00..+0xc41) and the FbUiBundle sound offsets
+  are unchanged. The function after the PiPhysRay site changed (Airborne Architect distance);
+  the hooked site itself is unchanged.
+- tests/test_core.cpp addresses now point at this client. Dedicated server exe not checked.

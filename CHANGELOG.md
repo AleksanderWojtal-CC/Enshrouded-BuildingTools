@@ -10,6 +10,8 @@ changelog on Nexus Mods, so keep it short and written for players.
   not place blocks at all. Now each player builds with their own settings, as on a dedicated
   server: a friend with Building Tools uses theirs, a friend without it builds as usual. The
   host's messages and sounds are only for the host's own clicks.
+- Checked against the Enshrouded update of 9 December 2026: everything the mod hooks is
+  unchanged (only moved), so 0.35.3 and this version work with it.
 
 ## 0.35.3
 

@@ -53,19 +53,19 @@ static void binary_checks(const char* exe) {
     auto sigs = load_sigs(SRC_DIR "/../src/main.cpp");
     printf("signatures from main.cpp: %zu\n", sigs.size());
     std::map<std::string, uint32_t> expect = {
-        {"SIG_PLACE", 0x4972f0}, {"SIG_REMOVE", 0x497dd0}, {"SIG_BOUNDS", 0x49b390}, {"SIG_CURSOR_CALL", 0x2db4db},
-        {"SIG_PLACE_CALL", 0x2db889}, {"SIG_SERVER_CHECK", 0x2db838}, {"SIG_PAY", 0x49b9a0}, {"SIG_PLACE_COMMIT", 0x493fd0},
-        {"SIG_REMOVE_COMMIT", 0x494800}, {"SIG_MATERIAL_ITEM", 0xeabc40}, {"SIG_REFUND_BUILD", 0x497ab0}, {"SIG_BLIT_CHECK", 0xa94967},
-        {"SIG_POP_UNDO", 0x49ee90}, {"SIG_HUD_UPDATE", 0xb3b630}, {"SIG_UI_SOUND", 0xb3cebb}, {"SIG_CURSOR_XF", 0x292a60},
-        {"SIG_RENDER_FRAME", 0x1418f0}, {"SIG_SYS_DEPS", 0x9ce2e0}, {"SIG_HOVER_FX", 0x295300}, {"SIG_DISM_DEPS", 0x2dbdd9},
-        {"SIG_INPUT_ENCODE", 0x3b02e0}, {"SIG_PAY_PLACE", 0x2dbafc}, {"SIG_PI_PICKUP_SPAWN", 0x4102d6}, {"SIG_PI_PROP_SPAWN", 0x493058},
-        {"SIG_PI_HAND_ITEM", 0x2b71e2}, {"SIG_PI_ITEM_ACTIONS", 0x40a155}, {"SIG_PI_REMOVE_ITEM", 0x4164e0}, {"SIG_PI_PICKUP_TAKE", 0x40d3fe},
-        {"SIG_PI_PHYS_RAY", 0x28f2ba}, {"SIG_ACTION_HINT", 0xcffec0}, {"SIG_PAY_REMOVE", 0x2dc7db}, {"SIG_PAY_REMOVE_PREFAB", 0x2dcda4},
-        {"SIG_PAY_UNDO", 0x2de240}, {"SIG_MISSING_CALL", 0x29e754}, {"SIG_STOCKS", 0x413780}, {"SIG_PICK_CALL", 0x2b75a7},
-        {"SIG_ZONE_VIS_CALL", 0x866770}, {"SIG_UI_DRAW_RECT", 0x11d66d0}, {"SIG_UI_DRAW_ROTATED", 0x11d6cd0}, {"SIG_UI_BOX_BLEND", 0x11f8530},
-        {"SIG_UI_SCROLL_PARAMS", 0xa45500}, {"SIG_UI_SCROLL_BEGIN", 0xa44670}, {"SIG_UI_SCROLL_END", 0xa467b0}, {"SIG_UI_SCROLL_SPEED", 0xd67270},
-        {"SIG_PIECE_CHECK_CALL", 0x2dc4f1}, {"SIG_UI_SETTING_OPTION_CALL", 0xc63bdb}, {"SIG_TOGGLE_SCREEN", 0xd8dca0}, {"SIG_UI_SMALL_TOGGLE", 0xc45292},
-        {"SIG_PROP_CHECK_CALL", 0x297e77},
+        {"SIG_PLACE", 0x497ad0}, {"SIG_REMOVE", 0x4985b0}, {"SIG_BOUNDS", 0x49bb70}, {"SIG_CURSOR_CALL", 0x2db6fb},
+        {"SIG_PLACE_CALL", 0x2dbaa9}, {"SIG_SERVER_CHECK", 0x2dba58}, {"SIG_PAY", 0x49c180}, {"SIG_PLACE_COMMIT", 0x4947b0},
+        {"SIG_REMOVE_COMMIT", 0x494fe0}, {"SIG_MATERIAL_ITEM", 0xead0e0}, {"SIG_REFUND_BUILD", 0x498290}, {"SIG_BLIT_CHECK", 0xa95097},
+        {"SIG_POP_UNDO", 0x49f670}, {"SIG_HUD_UPDATE", 0xb3bd90}, {"SIG_UI_SOUND", 0xb3d61b}, {"SIG_CURSOR_XF", 0x292c80},
+        {"SIG_RENDER_FRAME", 0x141850}, {"SIG_SYS_DEPS", 0x9ce800}, {"SIG_HOVER_FX", 0x295520}, {"SIG_DISM_DEPS", 0x2dbff9},
+        {"SIG_INPUT_ENCODE", 0x3b0570}, {"SIG_PAY_PLACE", 0x2dbd1c}, {"SIG_PI_PICKUP_SPAWN", 0x410566}, {"SIG_PI_PROP_SPAWN", 0x493838},
+        {"SIG_PI_HAND_ITEM", 0x2b7402}, {"SIG_PI_ITEM_ACTIONS", 0x40a3e5}, {"SIG_PI_REMOVE_ITEM", 0x416770}, {"SIG_PI_PICKUP_TAKE", 0x40d68e},
+        {"SIG_PI_PHYS_RAY", 0x28f4aa}, {"SIG_ACTION_HINT", 0xd00620}, {"SIG_PAY_REMOVE", 0x2dc9fb}, {"SIG_PAY_REMOVE_PREFAB", 0x2dcfc4},
+        {"SIG_PAY_UNDO", 0x2de460}, {"SIG_MISSING_CALL", 0x29e974}, {"SIG_STOCKS", 0x413a10}, {"SIG_PICK_CALL", 0x2b77c7},
+        {"SIG_ZONE_VIS_CALL", 0x866c20}, {"SIG_UI_DRAW_RECT", 0x11d6c60}, {"SIG_UI_DRAW_ROTATED", 0x11d7260}, {"SIG_UI_BOX_BLEND", 0x11f8ac0},
+        {"SIG_UI_SCROLL_PARAMS", 0xa45c30}, {"SIG_UI_SCROLL_BEGIN", 0xa44da0}, {"SIG_UI_SCROLL_END", 0xa46ee0}, {"SIG_UI_SCROLL_SPEED", 0xd67a40},
+        {"SIG_PIECE_CHECK_CALL", 0x2dc711}, {"SIG_UI_SETTING_OPTION_CALL", 0xc643eb}, {"SIG_TOGGLE_SCREEN", 0xd8e4a0}, {"SIG_UI_SMALL_TOGGLE", 0xc45aa2},
+        {"SIG_PROP_CHECK_CALL", 0x298097},
     };
     bool allThere = true;
     for (auto& e : expect) allThere &= sigs.count(e.first) == 1;
@@ -80,40 +80,40 @@ static void binary_checks(const char* exe) {
     }
     // the hook steals 10 bytes: mov [rsp+18],rsi ; mov [rsp+20],rdi
     const uint8_t stolen[10] = {0x48,0x89,0x74,0x24,0x18,0x48,0x89,0x7C,0x24,0x20};
-    CHECK(!memcmp(&img[0x4972f0], stolen, 10), "hook prologue is two position-independent movs");
+    CHECK(!memcmp(&img[0x497ad0], stolen, 10), "hook prologue is two position-independent movs");
     const uint8_t payStolen[7] = {0x40,0x55,0x56,0x48,0x83,0xEC,0x78};
-    CHECK(!memcmp(&img[0x49b9a0], payStolen, 7), "pay hook steals push rbp; push rsi; sub rsp,78h");
+    CHECK(!memcmp(&img[0x49c180], payStolen, 7), "pay hook steals push rbp; push rsi; sub rsp,78h");
     {
-        const uint32_t sig = 0xa94967;
+        const uint32_t sig = 0xa95097;
         const uint8_t site[4] = {0x41,0x80,0xFB,0x80};
         CHECK(!memcmp(&img[sig + 0x29], site, 4), "blit patch site = cmp r11b,80h");
         CHECK(img[sig + 0x29 + 35] == 0x41 && img[sig + 0x29 + 36] == 0x80 && img[sig + 0x29 + 37] == 0xBA, "blit continue = cmp byte [r10+0A0h],0");
         CHECK(img[sig + 0xdb] == 0x41 && img[sig + 0xdc] == 0x80 && img[sig + 0xdd] == 0x7A, "blit building write path = cmp byte [r10+30h],0");
     }
-    { const uint32_t u = 0xb3cebb;
+    { const uint32_t u = 0xb3d61b;
       uint32_t ctx = u + 7 + *(int32_t*)&img[u + 3]; uint32_t call = u + 0x2d + *(int32_t*)&img[u + 0x29];
-      CHECK(ctx == 0x287a4c8 && call == 0xa559d0 && img[u + 0x28] == 0xE8, "ui sound: context global and play function"); }
-    CHECK(!memcmp(&img[0xb3b630], "\x48\x8B\xC4\x55\x53", 5), "hud hook steals mov rax,rsp; push rbp; push rbx");
-    CHECK(0x2dbdd9 + 0x15 + *(int32_t*)&img[0x2dbdd9 + 0x11] == 0x9ce2e0, "dismantle deps call targets the deps function");
-    CHECK(*(uint32_t*)&img[0x2dbdd9 + 2] == 0x188 && *(int32_t*)&img[0x2dbdd9 + 9] == 0x1c0 && !memcmp(&img[0x2dc2cf], "\x48\x8B\x85\x38\x03\x00\x00", 7),
+      CHECK(ctx == 0x287c4c8 && call == 0xa56100 && img[u + 0x28] == 0xE8, "ui sound: context global and play function"); }
+    CHECK(!memcmp(&img[0xb3bd90], "\x48\x8B\xC4\x55\x53", 5), "hud hook steals mov rax,rsp; push rbp; push rbx");
+    CHECK(0x2dbff9 + 0x15 + *(int32_t*)&img[0x2dbff9 + 0x11] == 0x9ce800, "dismantle deps call targets the deps function");
+    CHECK(*(uint32_t*)&img[0x2dbff9 + 2] == 0x188 && *(int32_t*)&img[0x2dbff9 + 9] == 0x1c0 && !memcmp(&img[0x2dc4ef], "\x48\x8B\x85\x38\x03\x00\x00", 7),
           "dismantle deps 0x188 bytes at rbp+0x1c0, pickup writer read at deps+0x178 (rbp+0x338)");
-    CHECK(*(int32_t*)&img[0x2dc4f1 + 0x1c] == 0x1c8, "dismantle aim state at rbp+0x1c8");
-    CHECK(!memcmp(&img[0x497ab0], "\x48\x8B\xC4\x48\x89\x48\x08", 7), "refund hook steals mov rax,rsp; mov [rax+8],rcx");
-    CHECK(!memcmp(&img[0x494800], "\x48\x89\x5C\x24\x18", 5), "remove commit hook steals mov [rsp+18h],rbx");
-    CHECK(!memcmp(&img[0x3af230], "\x48\x8D\x81\x20\x00\x01\x00\xC3", 8) && 0x866770 + 0xc + *(int32_t*)&img[0x866770 + 8] == 0x3af230, "zone vis getter: lea rax,[rcx+0x10020]; ret");
-    { const uint32_t h = 0x295300;
+    CHECK(*(int32_t*)&img[0x2dc711 + 0x1c] == 0x1c8, "dismantle aim state at rbp+0x1c8");
+    CHECK(!memcmp(&img[0x498290], "\x48\x8B\xC4\x48\x89\x48\x08", 7), "refund hook steals mov rax,rsp; mov [rax+8],rcx");
+    CHECK(!memcmp(&img[0x494fe0], "\x48\x89\x5C\x24\x18", 5), "remove commit hook steals mov [rsp+18h],rbx");
+    CHECK(!memcmp(&img[0x3af4c0], "\x48\x8D\x81\x20\x00\x01\x00\xC3", 8) && 0x866c20 + 0xc + *(int32_t*)&img[0x866c20 + 8] == 0x3af4c0, "zone vis getter: lea rax,[rcx+0x10020]; ret");
+    { const uint32_t h = 0x295520;
       auto rel = [&](uint32_t at) { return at + 5 + *(int32_t*)&img[at + 1]; };
-      CHECK(rel(h + 0x4fd) == 0x9cb500 && rel(h + 0x51d) == 0x2a4650 && rel(h + 0x607) == 0x2a4600, "hover fn: time / stop / start calls");
-      CHECK(h + 0x5e7 + 7 + *(int32_t*)&img[h + 0x5e7 + 3] == 0x1559640 && *(uint32_t*)&img[h + 0x436] == 0xb0718612, "hover fn: spawn defaults and highlight guid");
+      CHECK(rel(h + 0x4fd) == 0x9cba20 && rel(h + 0x51d) == 0x2a4870 && rel(h + 0x607) == 0x2a4820, "hover fn: time / stop / start calls");
+      CHECK(h + 0x5e7 + 7 + *(int32_t*)&img[h + 0x5e7 + 3] == 0x155a640 && *(uint32_t*)&img[h + 0x436] == 0xb0718612, "hover fn: spawn defaults and highlight guid");
       CHECK(!memcmp(&img[h], "\x48\x89\x5C\x24\x10", 5), "hover fn hook steals mov [rsp+10h],rbx"); }
     const uint8_t popStolen[5] = {0x48,0x89,0x5C,0x24,0x10};
-    CHECK(!memcmp(&img[0x49ee90], popStolen, 5), "pop hook steals mov [rsp+10h],rbx");
+    CHECK(!memcmp(&img[0x49f670], popStolen, 5), "pop hook steals mov [rsp+10h],rbx");
     const uint8_t commitStolen[5] = {0x48,0x8B,0xC4,0x55,0x53};
-    CHECK(!memcmp(&img[0x493fd0], commitStolen, 5), "commit hook steals mov rax,rsp; push rbp; push rbx");
-    CHECK(0x2db838 + 81 == 0x2db889, "server branch sits directly before the placement call");
+    CHECK(!memcmp(&img[0x4947b0], commitStolen, 5), "commit hook steals mov rax,rsp; push rbp; push rbx");
+    CHECK(0x2dba58 + 81 == 0x2dbaa9, "server branch sits directly before the placement call");
     {   // Creative Mode 3.2 puts a 9-byte jmp over "sub ecx,34h; je <screen 52>" (#63)
         std::vector<uint8_t> t(&img[textVa], &img[textVa] + textSz);
-        const uint32_t disp = 0xc70d28 - textVa;
+        const uint32_t disp = 0xc71438 - textVa;
         const uint8_t* je52 = &t[disp + 10];
         const uint8_t* want = je52 + 6 + *(int32_t*)(je52 + 2);
         const uint8_t jmp[9] = {0xE9, 0x11, 0x22, 0x33, 0x44, 0x90, 0x90, 0x90, 0x90};
@@ -128,7 +128,7 @@ static void binary_checks(const char* exe) {
     {   // Transmog Station 1.1.3: a 5-byte jmp over UiBeginText's start, and a jump over the 10 bytes
         // after the piece check call (+0xF); found by James of Frostdev (Kiln)
         std::vector<uint8_t> t(&img[textVa], &img[textVa] + textSz);
-        const uint32_t bt = 0xb23c90 - textVa, pc = 0x2dc4f1 - textVa;
+        const uint32_t bt = 0xb24420 - textVa, pc = 0x2dc711 - textVa;
         const uint8_t j5[5] = {0xE9, 0x11, 0x22, 0x33, 0x44};
         const uint8_t j10[10] = {0xE9, 0x55, 0x66, 0x77, 0x08, 0x90, 0x90, 0x90, 0x90, 0x90};
         memcpy(&t[bt], j5, 5);
@@ -145,25 +145,25 @@ static void binary_checks(const char* exe) {
         CHECK(n == 1 && hits[0] == &t[bt] && hits[0][0] == 0xE9, "transmog: UiBeginText found hooked (one jump hit)");
         n = core::scan(t.data(), textSz, sigs["SIG_PIECE_CHECK_CALL"].c_str(), hits, 8);
         CHECK(n == 1 && hits[0] == &t[pc] && hits[0][0xA] == 0xE8 && *(int32_t*)(hits[0] + 0x1c) == 0x1c8 &&
-              (uint32_t)(hits[0] + 0xF + *(int32_t*)(hits[0] + 0xB) - t.data()) + textVa == 0x9ca430,
+              (uint32_t)(hits[0] + 0xF + *(int32_t*)(hits[0] + 0xB) - t.data()) + textVa == 0x9ca950,
               "transmog: piece check call still unique, call (+0xA) and frame offset (+0x1C) intact");
     }
     {   // magic chests: the two StockCount calls of the missing-materials check, found by scan
         const uint8_t* hits[4];
         if (core::scan(&img[textVa], textSz, sigs["SIG_STOCK_COUNT"].c_str(), hits, 4) == 1) {
             const uint8_t* cnt = hits[0];
-            uint32_t mc = 0x29e754, mf = mc + 5 + *(int32_t*)&img[mc + 1];
+            uint32_t mc = 0x29e974, mf = mc + 5 + *(int32_t*)&img[mc + 1];
             const uint8_t* sites[2] = {};
             int n = core::find_calls_to(&img[mf], 0x400, cnt, sites, 2);
             CHECK(n == 2 && sites[0] == &img[mf + 0x137] && sites[1] == &img[mf + 0x2ef], "magic chests: StockCount calls at missing +0x137 / +0x2ef");
         } else CHECK(false, "magic chests: StockCount signature unique");
     }
     { auto rel = [&](uint32_t at) { return img[at] == 0xE8 ? at + 5 + *(int32_t*)&img[at + 1] : 0u; };
-      CHECK(rel(0x297e77 + 0x17) == 0x29bd20 && rel(0x297e77 + 0x5a) == 0x29bd20,
+      CHECK(rel(0x298097 + 0x17) == 0x29bf40 && rel(0x298097 + 0x5a) == 0x29bf40,
             "props: both placement check calls (+0x17, +0x5a)");
-      CHECK(!memcmp(&img[0x29bd20], "\x4C\x89\x4C\x24\x20\x48\x89\x4C\x24\x08", 10), "props: placement check prologue"); }
+      CHECK(!memcmp(&img[0x29bf40], "\x4C\x89\x4C\x24\x20\x48\x89\x4C\x24\x08", 10), "props: placement check prologue"); }
     // call-site distance check used by the mod
-    CHECK(0x2db889 > 0x2db4db && 0x2db889 - 0x2db4db < 0x400, "call-site layout check passes");
+    CHECK(0x2dbaa9 > 0x2db6fb && 0x2dbaa9 - 0x2db6fb < 0x400, "call-site layout check passes");
 
 }
 
