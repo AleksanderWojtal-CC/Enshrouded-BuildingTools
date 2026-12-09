@@ -1,6 +1,6 @@
 # Enshrouded Building Tools
 
-A mod for **Enshrouded** (the update of 2026-12-01; single player and dedicated servers) that extends the Construction Hammer:
+A mod for **Enshrouded** (the updates of 2026-12-01 and 2026-12-09; single player, hosted games and dedicated servers) that extends the Construction Hammer:
 
 - **Replace**: repaint existing blocks with your current material, as a full shape,
   only where the shape overlaps existing blocks, or **connected** (fill bucket: every
@@ -164,7 +164,8 @@ research log with all game addresses.
 
 ## Compatibility
 
-0.35.2 is built against the Enshrouded update of 2026-12-01 (client and dedicated server).
+0.35.2 is built against the Enshrouded update of 2026-12-01 (client and dedicated server); 0.35.4 was
+checked against the update of 2026-12-09 (client: no changes needed).
 0.35.1 and older do not work with that update (they disable themselves or parts of themselves:
 "not available" lines in BuildingTools.log); use 0.35.2 or newer. Earlier history: the mod was
 built against Patch #1 (1.0.1.0, 2026-11-02) and worked unchanged with Hotfix #4 and Hotfix #5.

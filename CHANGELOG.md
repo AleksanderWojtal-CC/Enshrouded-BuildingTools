@@ -3,7 +3,7 @@
 Each `## x.y.z` section is used as the release notes on GitHub and as the file
 changelog on Nexus Mods, so keep it short and written for players.
 
-## 0.35.4-dev1
+## 0.35.4
 
 - Hosted games (you host via Steam, friends join): your Replace, Area and fill settings no
   longer apply to your friends' building. With Replace on in the host's game, a friend could
@@ -11,7 +11,7 @@ changelog on Nexus Mods, so keep it short and written for players.
   server: a friend with Building Tools uses theirs, a friend without it builds as usual. The
   host's messages and sounds are only for the host's own clicks.
 - Checked against the Enshrouded update of 9 December 2026: everything the mod hooks is
-  unchanged (only moved), so 0.35.3 and this version work with it.
+  unchanged (only moved), so 0.35.3 and 0.35.4 work with it.
 
 ## 0.35.3
 

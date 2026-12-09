@@ -3,7 +3,7 @@ Enshrouded Building Tools 0.30.0
 
 Game version
   Built for the Enshrouded update of 1 December 2026 (client and dedicated
-  server). 0.35.1 and older do not work with that update: use 0.35.2 or newer.
+  server) and checked with the update of 9 December 2026. 0.35.1 and older do not work with that update: use 0.35.2 or newer.
   After a game update the mod turns itself off safely if the game code it uses
   changed; BuildingTools.log says what was not found.
 
